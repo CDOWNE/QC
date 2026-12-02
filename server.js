@@ -10,6 +10,13 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.static(__dirname));
 
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    mode: 'local',
+  });
+});
+
 app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });

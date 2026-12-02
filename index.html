@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>QC — Colin's College Course Command Center</title>
+  <meta name="description" content="Private Fall 2026 academic command center with grade telemetry, weekly workload radar, and QC Live multi-accent voice assistant.">
+  <meta property="og:title" content="QC — Colin's College Course Command Center">
+  <meta property="og:description" content="Private Fall 2026 academic command center with grade telemetry, weekly workload radar, and QC Live multi-accent voice assistant.">
 
   <!-- Cross-Device PWA / Home Screen App Configuration -->
   <meta name="application-name" content="QC Command Center">
@@ -3034,18 +3037,47 @@ function syncCalendarEvents_(state) {
   <!-- ======================================================================= -->
   <!-- QC LIVE HOLOGRAPHIC VOICE ASSISTANT OVERLAY                             -->
   <!-- ======================================================================= -->
-  <div id="qcLiveOverlay" class="hidden fixed inset-0 z-50 bg-[#050811]/95 backdrop-blur-2xl flex flex-col items-center justify-between p-6 text-white">
-    <div class="w-full max-w-2xl flex items-center justify-between">
+  <div id="qcLiveOverlay" class="hidden fixed inset-0 z-50 bg-[#050811]/95 backdrop-blur-2xl flex flex-col items-center justify-between p-4 sm:p-6 text-white overflow-y-auto">
+    <div class="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2.5">
       <div class="flex items-center gap-2">
         <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
         <span class="text-xs font-extrabold uppercase tracking-widest text-sky-300">QC Live Executive Core</span>
+        <span id="qcLiveEngineBadge" class="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/30 text-[10px] font-bold text-sky-200">Local Voice • Scarlett</span>
       </div>
-      <button type="button" onclick="closeQcLiveMode()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">
-        ✕ Close Live
-      </button>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="resetQcLiveConversation()" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-300">
+          Reset Context
+        </button>
+        <button type="button" onclick="closeQcLiveMode()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">
+          ✕ Close Live
+        </button>
+      </div>
     </div>
 
-    <div class="flex flex-col items-center text-center space-y-6 my-auto max-w-xl w-full">
+    <!-- Voice Persona & Hands-Free Controls Bar -->
+    <div class="w-full max-w-2xl mt-3 flex flex-col items-center gap-1.5">
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0D1424] border border-slate-800 text-[11px] font-semibold text-slate-300 cursor-pointer select-none whitespace-nowrap">
+          <input id="qcLiveHandsFreeToggle" type="checkbox" checked onchange="toggleQcHandsFree(this.checked)" class="w-3.5 h-3.5 rounded accent-sky-400">
+          <span>Hands-Free Loop</span>
+        </label>
+
+        <div class="inline-flex items-center gap-1.5">
+          <select id="qcLiveVoiceSelect" onchange="setQcLiveVoice(this.value)" aria-label="Assistant voice and accent" class="px-3 py-1.5 rounded-xl bg-[#0D1424] border border-slate-800 text-[11px] font-semibold text-slate-100 focus:outline-none focus:border-sky-400">
+            <option value="scarlett">Scarlett — British (Composed &amp; Poised)</option>
+            <option value="camille">Camille — French-English (Chic &amp; Assured)</option>
+            <option value="sienna">Sienna — Australian (Direct &amp; Crisp)</option>
+            <option value="madison">Madison — American (Sharp &amp; Executive)</option>
+          </select>
+          <button type="button" id="qcLiveVoicePreviewBtn" onclick="previewQcLiveVoice()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-[11px] font-bold text-sky-200 hover:text-white transition whitespace-nowrap">
+            Preview
+          </button>
+        </div>
+      </div>
+      <p id="qcLiveVoiceMeta" class="text-[11px] text-slate-400 text-center">British • Smooth, poised &amp; effortlessly composed</p>
+    </div>
+
+    <div class="flex flex-col items-center text-center space-y-4 my-auto py-4 max-w-xl w-full">
       <div class="relative flex items-center justify-center w-44 h-44">
         <div class="absolute inset-0 rounded-full border border-sky-400/25 qc-tech-ring-outer"></div>
         <div class="absolute inset-3 rounded-full border border-dashed border-cyan-300/35 qc-tech-ring-inner"></div>
@@ -3055,23 +3087,29 @@ function syncCalendarEvents_(state) {
         </button>
       </div>
 
-      <div class="space-y-1">
+      <div class="space-y-1 w-full">
         <p id="qcLiveStatusText" class="text-xs font-bold uppercase tracking-wider text-sky-300">Tap Core Orb to Speak or Type Below</p>
         <p id="qcLiveUserTranscript" class="text-xs text-slate-400 min-h-[1.1rem]"></p>
       </div>
 
-      <div class="w-full rounded-2xl bg-[#0D1424]/90 border border-sky-400/25 p-4 text-left">
-        <p class="text-[10px] font-bold uppercase tracking-widest text-sky-400 mb-1">QC Response</p>
+      <div id="qcLiveErrorBanner" class="hidden w-full rounded-xl bg-rose-500/15 border border-rose-500/30 px-3.5 py-2.5 text-left text-xs text-rose-200"></div>
+
+      <div class="w-full rounded-2xl bg-[#0D1424]/90 border border-sky-400/25 p-4 text-left space-y-2.5">
+        <div class="flex items-center justify-between">
+          <p class="text-[10px] font-bold uppercase tracking-widest text-sky-400">QC Response</p>
+          <span id="qcLiveContextBadge" class="text-[10px] font-mono text-slate-400">0 turns in context</span>
+        </div>
         <p id="qcLiveAssistantReply" class="text-sm text-slate-100 leading-relaxed">Ready when you are, Colin. Ask about your grades, what is due next, or tell me to mark an assignment submitted.</p>
+        <div id="qcLiveHistoryFeed" class="hidden max-h-36 overflow-y-auto pt-2 border-t border-slate-800/80 space-y-1.5 text-xs"></div>
       </div>
 
       <form onsubmit="handleQcLiveTextSubmit(event)" class="w-full flex items-center gap-2">
-        <input id="qcLiveTextInput" type="text" placeholder="Type command to QC Live (e.g., 'Mark the interview assignment as completed')..." class="flex-1 px-4 py-2.5 rounded-xl bg-[#0D1424] border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400">
+        <input id="qcLiveTextInput" type="text" placeholder="Ask QC Live or follow up (e.g., 'How am I doing in Math?' -> 'Mark Assignment 7 submitted')..." class="flex-1 px-4 py-2.5 rounded-xl bg-[#0D1424] border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400">
         <button type="submit" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs font-extrabold text-slate-950 transition">Send</button>
       </form>
     </div>
 
-    <p class="text-[11px] text-slate-500">Hands-free updates sync straight to Google Sheets &amp; Calendar</p>
+    <p class="text-[11px] text-slate-500">Pause-aware voice loop with multi-turn memory • Hands-free updates sync to Google Sheets &amp; Calendar</p>
   </div>
 
   <!-- ======================================================================= -->
@@ -4140,36 +4178,136 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
     }
 
     // =========================================================================
-    // REALISTIC EXECUTIVE VOICE & NON-REPEATING QC LIVE ENGINE
+    // MULTI-ACCENT FEMALE VOICE PERSONAS & PAUSE-AWARE LOCAL VOICE LOOP
     // =========================================================================
+    const QC_VOICE_STORAGE_KEY = 'qc_voice_persona_v1';
+    const QC_FALLBACK_PERSONAS = {
+      scarlett: {
+        id: 'scarlett',
+        name: 'Scarlett',
+        accentLabel: 'British',
+        tagline: 'British • Smooth, poised & effortlessly composed',
+        pitch: 1.00,
+        rate: 0.95,
+        previewLine: "Evening, Colin. Scarlett here — your schedule is queued up and ready whenever you are.",
+      },
+      camille: {
+        id: 'camille',
+        name: 'Camille',
+        accentLabel: 'French-English',
+        tagline: 'French-English • Smooth, understated & assured',
+        pitch: 1.01,
+        rate: 0.93,
+        previewLine: "Bonsoir, Colin. Camille here — tell me which course or deadline you want to check first.",
+      },
+      sienna: {
+        id: 'sienna',
+        name: 'Sienna',
+        accentLabel: 'Australian',
+        tagline: 'Australian • Bright, direct & no-nonsense',
+        pitch: 1.02,
+        rate: 0.98,
+        previewLine: "Hey Colin, Sienna here. Tell me what needs updating and we will get straight to it.",
+      },
+      madison: {
+        id: 'madison',
+        name: 'Madison',
+        accentLabel: 'American',
+        tagline: 'American • Crisp, energetic & to the point',
+        pitch: 1.01,
+        rate: 0.99,
+        previewLine: "Hey Colin, Madison here. Ready whenever you want to review grades, deadlines, or your schedule.",
+      },
+    };
+
     let qcSpeechReqId = 0;
     let qcQuickCastPlaying = false;
+    let qcLivePersonaId = 'scarlett';
+    try {
+      const savedPersona = localStorage.getItem(QC_VOICE_STORAGE_KEY);
+      if (savedPersona && QC_FALLBACK_PERSONAS[savedPersona]) {
+        qcLivePersonaId = savedPersona;
+      }
+    } catch {}
+
+    // QC Live state
+    let qcLiveHandsFree = true;
     let qcLiveListening = false;
     let qcLiveRec = null;
-    let qcLiveTranscriptBuf = '';
+    let qcLiveLoopCtrl = null;
     let qcLiveTurnBusy = false;
+    let qcLiveOverlayOpen = false;
+    let qcConversationHistory = []; // [{ role: 'user'|'model', text }]
+    let qcLocalContext = { lastCourseCode: null, whatIfTarget: 80, personaId: qcLivePersonaId };
 
-    function selectBestExecutiveVoice() {
-      if (!('speechSynthesis' in window)) return null;
-      const voices = window.speechSynthesis.getVoices() || [];
-      const ranked = [
-        'Sonia Online (Natural)', 'Ryan Online (Natural)', 'Libby Online (Natural)',
-        'Serena (Enhanced)', 'Daniel (Enhanced)', 'Oliver (Enhanced)', 'Kate (Enhanced)',
-        'Google UK English Female', 'Google UK English Male',
-        'Serena', 'Daniel', 'Sonia', 'Libby', 'Arthur', 'Martha'
-      ];
-      for (const name of ranked) {
-        const v = voices.find(x => x.name.includes(name));
-        if (v) return v;
+    function getAvailableBrowserVoices() {
+      if (!('speechSynthesis' in window)) return [];
+      try {
+        return window.speechSynthesis.getVoices() || [];
+      } catch {
+        return [];
       }
-      return voices.find(v => /natural|neural|enhanced|premium/i.test(v.name) && v.lang.startsWith('en'))
-        || voices.find(v => v.lang === 'en-GB')
-        || voices.find(v => v.lang.startsWith('en'))
-        || voices[0] || null;
     }
 
+    function resolveActiveSpeechProfile() {
+      const voices = getAvailableBrowserVoices();
+      if (window.QcLogic?.buildSpeechProfile) {
+        return window.QcLogic.buildSpeechProfile(voices, qcLivePersonaId);
+      }
+      const persona = QC_FALLBACK_PERSONAS[qcLivePersonaId] || QC_FALLBACK_PERSONAS.scarlett;
+      const fallbackVoice =
+        voices.find(v => /^en[-_]gb$/i.test(v.lang || '') && !/\b(male|daniel|ryan|oliver|arthur|george|thomas)\b/i.test(v.name || ''))
+        || voices.find(v => /^en/i.test(v.lang || ''))
+        || voices[0] || null;
+      return {
+        persona,
+        voice: fallbackVoice,
+        accentMatched: true,
+        lang: fallbackVoice?.lang || 'en-GB',
+        pitch: persona.pitch,
+        rate: persona.rate,
+      };
+    }
+
+    function syncQcVoiceUi() {
+      const profile = resolveActiveSpeechProfile();
+      const select = document.getElementById('qcLiveVoiceSelect');
+      if (select && select.value !== profile.persona.id) {
+        select.value = profile.persona.id;
+      }
+      const badge = document.getElementById('qcLiveEngineBadge');
+      if (badge) {
+        badge.textContent = `${profile.persona.accentLabel || 'Local'} • ${profile.persona.name}`;
+      }
+      const meta = document.getElementById('qcLiveVoiceMeta');
+      if (meta) {
+        if (profile.voice?.name && profile.accentMatched === false) {
+          meta.textContent = `${profile.persona.tagline} (${profile.persona.accentLabel} pack missing on device — using ${profile.voice.name})`;
+        } else if (profile.voice?.name) {
+          meta.textContent = `${profile.persona.tagline} • ${profile.voice.name}`;
+        } else {
+          meta.textContent = profile.persona.tagline;
+        }
+      }
+    }
+    window.syncQcVoiceUi = syncQcVoiceUi;
+
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.onvoiceschanged = () => { selectBestExecutiveVoice(); };
+      window.speechSynthesis.onvoiceschanged = () => {
+        syncQcVoiceUi();
+      };
+    }
+
+    function showQcLiveError(msg) {
+      const el = document.getElementById('qcLiveErrorBanner');
+      if (!el) return;
+      if (!msg) {
+        el.textContent = '';
+        el.classList.add('hidden');
+        return;
+      }
+      el.textContent = msg;
+      el.classList.remove('hidden');
     }
 
     function cancelAllSpeech() {
@@ -4182,18 +4320,34 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       if (lbl) lbl.textContent = 'Play Briefing';
     }
 
-    function speakSingleUtterance(text, onDone) {
+    function speakQcUtterance(text, { onStartSpeaking, onDone } = {}) {
       const reqId = ++qcSpeechReqId;
-      if (!('speechSynthesis' in window)) { onDone?.(); return; }
+      if (!('speechSynthesis' in window)) {
+        onStartSpeaking?.();
+        onDone?.();
+        return;
+      }
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      const v = selectBestExecutiveVoice();
-      if (v) utter.voice = v;
-      utter.lang = (v && v.lang) ? v.lang : 'en-GB';
-      utter.rate = 0.98;
-      utter.pitch = 0.99;
-      utter.onend = () => { if (reqId === qcSpeechReqId) onDone?.(); };
-      utter.onerror = () => { if (reqId === qcSpeechReqId) onDone?.(); };
+
+      const profile = resolveActiveSpeechProfile();
+      const utter = new SpeechSynthesisUtterance(String(text || '').trim());
+      if (profile.voice) {
+        try { utter.voice = profile.voice; } catch {}
+      }
+      utter.lang = profile.lang || 'en-GB';
+      utter.pitch = profile.pitch;
+      utter.rate = profile.rate;
+
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        if (reqId === qcSpeechReqId) onDone?.();
+      };
+      utter.onend = finish;
+      utter.onerror = finish;
+
+      onStartSpeaking?.();
       window.speechSynthesis.speak(utter);
     }
 
@@ -4201,29 +4355,123 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       if (qcQuickCastPlaying) { cancelAllSpeech(); return; }
       const sum = document.getElementById('quickCastSummary')?.textContent || '';
       const q = document.getElementById('quoteOfTheDay')?.textContent || '';
+      const fullText = `${sum} Quote of the day: ${q}`;
+
       qcQuickCastPlaying = true;
       document.getElementById('quickCastPlayIcon').textContent = '■';
       document.getElementById('quickCastPlayLabel').textContent = 'Stop Briefing';
-      speakSingleUtterance(`${sum} Quote of the day: ${q}`, () => {
-        qcQuickCastPlaying = false;
-        document.getElementById('quickCastPlayIcon').textContent = '▶';
-        document.getElementById('quickCastPlayLabel').textContent = 'Play Briefing';
+
+      speakQcUtterance(fullText, {
+        onDone: () => {
+          qcQuickCastPlaying = false;
+          document.getElementById('quickCastPlayIcon').textContent = '▶';
+          document.getElementById('quickCastPlayLabel').textContent = 'Play Briefing';
+        },
       });
     }
 
     function openQcLiveMode() {
       cancelAllSpeech();
+      qcLiveOverlayOpen = true;
+      showQcLiveError('');
       document.getElementById('qcLiveOverlay')?.classList.remove('hidden');
+      syncQcVoiceUi();
+      renderQcConversationHistory();
     }
 
     function closeQcLiveMode() {
-      if (qcLiveListening) {
-        qcLiveListening = false;
-        try { qcLiveRec?.stop(); } catch (e) {}
-      }
+      qcLiveOverlayOpen = false;
+      stopSpeechRecognitionLoop(true);
       cancelAllSpeech();
+      qcLiveTurnBusy = false;
       setQcLiveOrbState('idle');
       document.getElementById('qcLiveOverlay')?.classList.add('hidden');
+    }
+
+    function toggleQcHandsFree(enabled) {
+      qcLiveHandsFree = Boolean(enabled);
+    }
+
+    function setQcLiveVoice(personaId) {
+      qcLivePersonaId = QC_FALLBACK_PERSONAS[personaId] ? personaId : 'scarlett';
+      qcLocalContext = { ...qcLocalContext, personaId: qcLivePersonaId };
+      try {
+        localStorage.setItem(QC_VOICE_STORAGE_KEY, qcLivePersonaId);
+      } catch {}
+      syncQcVoiceUi();
+    }
+
+    function previewQcLiveVoice() {
+      if (qcLiveListening) {
+        stopSpeechRecognitionLoop(true);
+      }
+      cancelAllSpeech();
+      qcLiveTurnBusy = false;
+      const profile = resolveActiveSpeechProfile();
+      const line = profile.persona.previewLine;
+      const replyEl = document.getElementById('qcLiveAssistantReply');
+      const statusEl = document.getElementById('qcLiveStatusText');
+      if (replyEl) replyEl.textContent = line;
+
+      speakQcUtterance(line, {
+        onStartSpeaking: () => {
+          setQcLiveOrbState('speaking');
+          if (statusEl) statusEl.textContent = `Previewing ${profile.persona.name}...`;
+        },
+        onDone: () => {
+          setQcLiveOrbState('idle');
+          if (statusEl) statusEl.textContent = 'Tap Core Orb to Speak or Type Below';
+        },
+      });
+    }
+
+    function resetQcLiveConversation() {
+      qcConversationHistory = [];
+      qcLocalContext = { lastCourseCode: null, whatIfTarget, personaId: qcLivePersonaId };
+      showQcLiveError('');
+      document.getElementById('qcLiveUserTranscript').textContent = '';
+      document.getElementById('qcLiveAssistantReply').textContent = 'Context cleared. Ready when you are, Colin.';
+      renderQcConversationHistory();
+    }
+
+    function appendQcHistory(role, text) {
+      const clean = String(text || '').trim();
+      if (!clean) return;
+      qcConversationHistory.push({ role, text: clean });
+      if (qcConversationHistory.length > 24) {
+        qcConversationHistory = qcConversationHistory.slice(-24);
+      }
+      renderQcConversationHistory();
+    }
+
+    function renderQcConversationHistory() {
+      const badge = document.getElementById('qcLiveContextBadge');
+      const feed = document.getElementById('qcLiveHistoryFeed');
+      const turnCount = Math.ceil(qcConversationHistory.length / 2);
+      if (badge) badge.textContent = `${turnCount} turn${turnCount === 1 ? '' : 's'} in context`;
+      if (!feed) return;
+      const earlier = qcConversationHistory.slice(0, -2);
+      if (!earlier.length) {
+        feed.classList.add('hidden');
+        feed.innerHTML = '';
+        return;
+      }
+      feed.classList.remove('hidden');
+      feed.innerHTML = `<p class="text-[10px] font-bold uppercase tracking-wider text-slate-500 pb-0.5">Earlier Context</p>` + earlier.map(item => `
+        <div class="flex items-start gap-2 ${item.role === 'user' ? 'text-slate-300' : 'text-sky-200'}">
+          <span class="text-[10px] font-bold uppercase tracking-wider shrink-0 mt-0.5 ${item.role === 'user' ? 'text-amber-400' : 'text-sky-400'}">${item.role === 'user' ? 'You' : 'QC'}:</span>
+          <span class="leading-snug">${escapeHtml(item.text)}</span>
+        </div>
+      `).join('');
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
     function setQcLiveOrbState(state) {
@@ -4236,7 +4484,10 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       if (state === 'listening') {
         orb.classList.add('is-listening');
         ripple?.classList.remove('hidden');
-        if (lbl) lbl.textContent = 'Stop';
+        if (lbl) lbl.textContent = 'Listening';
+      } else if (state === 'thinking') {
+        orb.classList.add('is-thinking');
+        if (lbl) lbl.textContent = 'Thinking';
       } else if (state === 'speaking') {
         orb.classList.add('is-speaking');
         if (lbl) lbl.textContent = 'Speaking';
@@ -4245,68 +4496,123 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       }
     }
 
+    // =========================================================================
+    // REFINED PAUSE-AWARE SPEECHRECOGNITION LOOP (NO PREMATURE CUTOFFS)
+    // =========================================================================
     function toggleQcLiveListening() {
+      // Barge-in if currently speaking
+      if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
+        cancelAllSpeech();
+        qcLiveTurnBusy = false;
+      }
+
       if (qcLiveListening) {
-        finishQcLiveListening();
+        // User manually tapped orb to commit what they spoke immediately
+        qcLiveLoopCtrl?.finishManually();
         return;
       }
-      cancelAllSpeech();
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRec) {
-        document.getElementById('qcLiveStatusText').textContent = 'Microphone unavailable here — use the text box below';
-        return;
-      }
-      qcLiveListening = true;
-      qcLiveTranscriptBuf = '';
-      setQcLiveOrbState('listening');
-      document.getElementById('qcLiveStatusText').textContent = 'Listening... tap orb again when finished';
-      document.getElementById('qcLiveUserTranscript').textContent = '';
-
-      const rec = new SpeechRec();
-      qcLiveRec = rec;
-      rec.lang = 'en-US';
-      rec.interimResults = true;
-      rec.continuous = false;
-
-      let finalChunk = '';
-      rec.onresult = (ev) => {
-        let interimChunk = '';
-        for (let i = ev.resultIndex; i < ev.results.length; i++) {
-          const txt = ev.results[i][0].transcript;
-          if (ev.results[i].isFinal) finalChunk += txt + ' ';
-          else interimChunk += txt;
-        }
-        qcLiveTranscriptBuf = `${finalChunk}${interimChunk}`.trim();
-        document.getElementById('qcLiveUserTranscript').textContent = qcLiveTranscriptBuf ? `“${qcLiveTranscriptBuf}”` : '';
-      };
-
-      rec.onend = () => {
-        if (qcLiveListening) finishQcLiveListening();
-      };
-
-      rec.onerror = () => {
-        qcLiveListening = false;
-        setQcLiveOrbState('idle');
-        document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to Speak or Type Below';
-      };
-
-      rec.start();
+      startSpeechRecognitionLoop();
     }
 
-    function finishQcLiveListening() {
-      if (!qcLiveListening) return;
+    function stopSpeechRecognitionLoop(cancelTurn = true) {
       qcLiveListening = false;
-      const spoken = qcLiveTranscriptBuf.trim();
-      qcLiveTranscriptBuf = '';
-      try { qcLiveRec?.stop(); } catch (e) {}
-      qcLiveRec = null;
-      setQcLiveOrbState('idle');
+      if (cancelTurn && qcLiveLoopCtrl) {
+        qcLiveLoopCtrl.cancel();
+      }
+      if (qcLiveRec) {
+        try {
+          qcLiveRec.onresult = null;
+          qcLiveRec.onend = null;
+          qcLiveRec.onerror = null;
+          qcLiveRec.stop();
+        } catch {}
+        qcLiveRec = null;
+      }
+    }
 
-      if (!spoken) {
-        document.getElementById('qcLiveStatusText').textContent = 'No speech detected — tap orb to try again';
+    function startSpeechRecognitionLoop() {
+      if (!qcLiveOverlayOpen) return;
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        document.getElementById('qcLiveStatusText').textContent = 'Microphone SpeechRecognition unavailable here — type below';
         return;
       }
-      runQcLiveTurn(spoken);
+
+      cancelAllSpeech();
+      showQcLiveError('');
+      stopSpeechRecognitionLoop(true);
+
+      const spawnRecognizer = () => {
+        if (!qcLiveListening || !qcLiveOverlayOpen) return;
+        const rec = new SpeechRec();
+        qcLiveRec = rec;
+        rec.lang = 'en-US';
+        rec.interimResults = true;
+        rec.continuous = true;
+        rec.maxAlternatives = 1;
+
+        rec.onresult = (ev) => {
+          let finalChunk = '';
+          let interimChunk = '';
+          for (let i = 0; i < ev.results.length; i++) {
+            const txt = ev.results[i][0].transcript;
+            if (ev.results[i].isFinal) finalChunk += txt + ' ';
+            else interimChunk += txt;
+          }
+          qcLiveLoopCtrl?.handleSpeechResult(finalChunk, interimChunk);
+        };
+
+        rec.onend = () => {
+          if (qcLiveListening && qcLiveOverlayOpen) {
+            qcLiveLoopCtrl?.handleRecognitionEnd();
+          }
+        };
+
+        rec.onerror = (ev) => {
+          const code = ev?.error || '';
+          if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
+            stopSpeechRecognitionLoop(true);
+            setQcLiveOrbState('idle');
+            showQcLiveError('Microphone permission is blocked or unavailable. Allow microphone access or type your message below.');
+            document.getElementById('qcLiveStatusText').textContent = 'Microphone blocked — type below instead';
+          }
+        };
+
+        try {
+          rec.start();
+        } catch {}
+      };
+
+      qcLiveLoopCtrl = window.QcLogic.createSpeechLoopController({
+        pauseWaitMs: 1750,
+        onStateChange: (st) => {
+          setQcLiveOrbState(st);
+        },
+        onTranscriptUpdate: (combined) => {
+          document.getElementById('qcLiveUserTranscript').textContent = `“${combined}”`;
+          document.getElementById('qcLiveStatusText').textContent = 'Listening... pause briefly when finished';
+        },
+        onRestartRecognition: () => {
+          setTimeout(() => {
+            if (qcLiveListening && qcLiveOverlayOpen) spawnRecognizer();
+          }, 90);
+        },
+        onCommitTurn: (spoken) => {
+          stopSpeechRecognitionLoop(false);
+          if (!spoken) {
+            setQcLiveOrbState('idle');
+            document.getElementById('qcLiveStatusText').textContent = 'No speech detected — tap orb to try again';
+            return;
+          }
+          runQcLiveTurn(spoken);
+        },
+      });
+
+      qcLiveListening = true;
+      qcLiveLoopCtrl.start();
+      document.getElementById('qcLiveStatusText').textContent = 'Listening... speak naturally, I will wait for pauses';
+      document.getElementById('qcLiveUserTranscript').textContent = '';
+      spawnRecognizer();
     }
 
     function handleQcLiveTextSubmit(e) {
@@ -4315,83 +4621,66 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       const txt = (inp?.value || '').trim();
       if (!txt) return;
       inp.value = '';
+
+      if (qcLiveListening) {
+        stopSpeechRecognitionLoop(true);
+      }
+      if (qcLiveTurnBusy) {
+        cancelAllSpeech();
+        qcLiveTurnBusy = false;
+      }
       runQcLiveTurn(txt);
     }
 
     function runQcLiveTurn(text) {
-      if (qcLiveTurnBusy) return;
+      if (qcLiveTurnBusy || !window.QcLogic) return;
       qcLiveTurnBusy = true;
       const clean = text.trim();
-      const lower = clean.toLowerCase();
+      showQcLiveError('');
       document.getElementById('qcLiveUserTranscript').textContent = `You: “${clean}”`;
+      setQcLiveOrbState('thinking');
+      document.getElementById('qcLiveStatusText').textContent = 'Processing...';
 
-      let reply = '';
-
-      // 1. Mark Deliverable Completed / Submitted
-      if (/\b(mark|make|set|complete|completed|finished|submitted|done)\b/.test(lower) && !/\bto-?do\b/.test(lower)) {
-        const keywords = lower
-          .replace(/\b(please|can you|mark|make|set|the|my|as|completed|complete|finished|submitted|done|assignment|project|quiz|exam)\b/g, ' ')
-          .trim()
-          .split(/\s+/)
-          .filter(w => w.length > 2);
-
-        const match = deliverables.find(d => {
-          const meta = getCourseMeta(d.course);
-          const full = `${d.title} ${meta.nickname} ${d.course}`.toLowerCase();
-          return keywords.some(kw => full.includes(kw));
-        });
-
-        if (match) {
-          match.status = 'Submitted';
-          renderAll();
-          pushStateToBackend(false);
-          reply = `Done, Colin. I have marked ${getCourseMeta(match.course).nickname} — ${match.title} as submitted and updated your schedule.`;
-        }
-      }
-
-      // 2. Add To-Do
-      if (!reply && /\b(add|remind|put)\b/.test(lower)) {
-        const task = clean.replace(/^(?:please\s+)?(?:add|remind me to|put)\s+/i, '').replace(/\s+to\s+(?:my\s+)?(?:to-?do(?:\s+list)?|tasks?)$/i, '').trim();
-        if (task) {
-          personalGoals.unshift({ id: Date.now(), title: task, category: 'Priority', done: false });
+      const parsed = window.QcLogic.parseLocalVoiceCommand(
+        clean,
+        { courses, deliverables, personalGoals, studyBlocks, termConfig },
+        { ...qcLocalContext, whatIfTarget, personaId: qcLivePersonaId }
+      );
+      const reply = parsed.reply;
+      qcLocalContext = { ...parsed.nextContext, personaId: qcLivePersonaId };
+      if (parsed.actions?.length) {
+        if (parsed.actions.some(a => a.type === 'add_todo' || a.type === 'toggle_todo')) {
           goalsLastModified = Date.now();
-          renderAll();
-          pushStateToBackend(false);
-          reply = `Added "${task}" to your priority to-do list, Colin.`;
         }
+        renderAll();
+        pushStateToBackend(false);
+        showFeedback('QC Live Updated', reply);
       }
 
-      // 3. Course Check-in
-      if (!reply) {
-        const cMatch = courses.find(c => lower.includes(c.nickname.toLowerCase()) || lower.includes(c.code.toLowerCase()));
-        if (cMatch) {
-          const m = computeCourseMetrics(cMatch.code);
-          const nextItem = deliverables.find(d => d.course === cMatch.code && !['Graded', 'Submitted', 'Lost Grade'].includes(d.status));
-          reply = `In ${cMatch.nickname}, you have banked ${m.earnedPoints.toFixed(1)} points with a current average of ${m.currentAvg !== null ? m.currentAvg.toFixed(1) + '%' : 'pending'} and a projected final of ${m.projectedFinal.toFixed(1)}%. ${nextItem ? `Next up is ${nextItem.title} (${nextItem.weight}%) due ${formatDateShort(nextItem.due)}.` : 'All deliverables are in.'}`;
-        }
-      }
-
-      // 4. Due / Upcoming
-      if (!reply && /\b(due|week|next|upcoming|brief|schedule)\b/.test(lower)) {
-        const nextThree = deliverables.filter(d => !['Graded', 'Submitted', 'Lost Grade'].includes(d.status)).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 3);
-        reply = nextThree.length
-          ? `Your next three priorities are ${nextThree.map(d => `${getCourseMeta(d.course).nickname} ${d.title} due ${formatDateShort(d.due)}`).join('; ')}.`
-          : `You have no open deliverables remaining on the schedule, Colin.`;
-      }
-
-      if (!reply) {
-        const openCount = deliverables.filter(d => !['Graded', 'Submitted', 'Lost Grade'].includes(d.status)).length;
-        reply = `You are in Week ${termConfig.currentWeek} with ${openCount} open deliverables remaining across your five courses. Ask me about a specific course, what is due next, or tell me to mark an assignment submitted.`;
-      }
-
+      appendQcHistory('user', clean);
+      appendQcHistory('model', reply);
       document.getElementById('qcLiveAssistantReply').textContent = reply;
-      document.getElementById('qcLiveStatusText').textContent = 'Speaking...';
-      setQcLiveOrbState('speaking');
 
-      speakSingleUtterance(reply, () => {
-        qcLiveTurnBusy = false;
-        setQcLiveOrbState('idle');
-        document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to Speak or Type Below';
+      speakQcUtterance(reply, {
+        onStartSpeaking: () => {
+          setQcLiveOrbState('speaking');
+          document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
+        },
+        onDone: () => {
+          qcLiveTurnBusy = false;
+          setQcLiveOrbState('idle');
+          const hasSpeechRec = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+          if (qcLiveHandsFree && qcLiveOverlayOpen && hasSpeechRec) {
+            document.getElementById('qcLiveStatusText').textContent = 'Ready — resuming microphone loop...';
+            setTimeout(() => {
+              if (qcLiveOverlayOpen && qcLiveHandsFree && !qcLiveTurnBusy) {
+                startSpeechRecognitionLoop();
+              }
+            }, 250);
+          } else {
+            document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to Speak or Type Below';
+          }
+        },
       });
     }
 
@@ -4629,6 +4918,7 @@ function syncCalendarEvents_(state) {
 
     // Boot
     (function initQcCommandCenter() {
+      syncQcVoiceUi();
       try {
         if (localStorage.getItem(QC_TRUST_KEY) === '1') {
           revealUnlockedApp();
@@ -4642,4 +4932,9 @@ function syncCalendarEvents_(state) {
     })();
   </script>
 
+  <script type="module">
+    import * as QcLogic from '/lib/qc-logic.js';
+    window.QcLogic = QcLogic;
+    window.syncQcVoiceUi?.();
+  </script>
 </body></html>
