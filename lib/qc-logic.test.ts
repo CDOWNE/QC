@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   VOICE_PERSONAS,
   computeCourseMetrics,
+  auditCourseWeights,
+  parseBatchGradeLines,
   applyQcAction,
   parseLocalVoiceCommand,
   createSpeechLoopController,
@@ -36,7 +38,11 @@ const makeSampleState = () => ({
     { id: 65, course: 'ACTG1000', title: 'Final Exam', week: 14, due: '2026-12-18', weight: 30, status: 'Not Started', grade: null },
   ],
   personalGoals: [
+    { id: 101, title: 'Pay rent (1st of every month)', category: '1st Monthly', done: false, recurringMonthly: true, completedMonth: '' },
     { id: 1, title: 'Book VIA Rail tickets', category: 'Admin', done: false },
+  ],
+  studyBlocks: [
+    { id: 1, course: 'HUMA1012', title: 'Rehearse Humanities Presentation', date: '2026-12-05', done: false },
   ],
 });
 
@@ -48,10 +54,40 @@ test('computeCourseMetrics computes banked points, average, and projected final'
   assert.equal(m.earnedPoints, 34.5);
   assert.equal(Math.round(m.currentAvg * 10) / 10, 76.7);
   assert.equal(m.ptsRemaining, 55);
+  assert.equal(m.hasWeightWarning, false);
   assert.equal(Math.round(m.projectedFinal * 10) / 10, 78.5);
 });
 
-test('applyQcAction marks deliverable status, records grade, and adds todo', () => {
+test('computeCourseMetrics & auditCourseWeights accurately handle non-100% syllabi and Overdue items', () => {
+  const deliverables = [
+    { id: 1, course: 'HUMA1012', title: 'Midterm', week: 7, due: '2026-10-25', weight: 20, status: 'Graded', grade: 50 },
+    { id: 2, course: 'HUMA1012', title: 'Discussion 3', week: 3, due: '2026-09-27', weight: 4, status: 'Lost Grade', grade: null },
+    { id: 3, course: 'HUMA1012', title: 'Research Paper', week: 11, due: '2026-11-29', weight: 15, status: 'Overdue', grade: null },
+    { id: 4, course: 'HUMA1012', title: 'Final Exam', week: 13, due: '2026-12-13', weight: 56, status: 'Not Started', grade: null },
+    { id: 5, course: 'MATS2000', title: 'Test 1', week: 4, due: '2026-10-01', weight: 55, status: 'Graded', grade: 80 },
+    { id: 6, course: 'MATS2000', title: 'Final Exam', week: 14, due: '2026-12-17', weight: 56, status: 'Submitted', grade: null },
+  ];
+  const huma = computeCourseMetrics('HUMA1012', deliverables, 80);
+  // Total = 95%, Graded = 20%, Lost = 4%, Remaining = 15% + 56% = 71% (NOT 100 - 20 - 4 = 76%)
+  assert.equal(huma.totalListedWeight, 95);
+  assert.equal(huma.ptsRemaining, 71);
+  assert.equal(huma.openWeight, 71);
+  assert.equal(huma.hasWeightWarning, true);
+  assert.equal(huma.weightDelta, -5);
+
+  const math = computeCourseMetrics('MATS2000', deliverables, 80);
+  // Total = 111%, Remaining = 56% submitted (NOT 100 - 55 = 45%)
+  assert.equal(math.totalListedWeight, 111);
+  assert.equal(math.ptsRemaining, 56);
+  assert.equal(math.hasWeightWarning, true);
+  assert.equal(math.weightDelta, 11);
+
+  const audits = auditCourseWeights(sampleCourses, deliverables);
+  assert.equal(audits.find((a) => a.code === 'HUMA1012').status, 'under');
+  assert.equal(audits.find((a) => a.code === 'MATS2000').status, 'over');
+});
+
+test('applyQcAction marks deliverable status, records grade, edits/deletes deliverables, and adds todo', () => {
   const state = makeSampleState();
 
   const statusRes = applyQcAction(state, {
@@ -72,12 +108,53 @@ test('applyQcAction marks deliverable status, records grade, and adds todo', () 
   assert.equal(a7.status, 'Graded');
   assert.equal(a7.grade, 94);
 
+  // Clearing grade via update_deliverable resets status cleanly
+  const editRes = applyQcAction(state, {
+    type: 'update_deliverable',
+    id: 55,
+    title: 'Assignment 7 Updated',
+    weight: 5,
+    status: 'Graded',
+    grade: '',
+  });
+  assert.equal(editRes.applied, true);
+  assert.equal(a7.title, 'Assignment 7 Updated');
+  assert.equal(a7.weight, 5);
+  assert.equal(a7.grade, null);
+  assert.equal(a7.status, 'Submitted');
+
+  const delRes = applyQcAction(state, { type: 'delete_deliverable', id: 55 });
+  assert.equal(delRes.applied, true);
+  assert.equal(state.deliverables.find((d) => d.id === 55), undefined);
+
   const todoRes = applyQcAction(state, {
     type: 'add_todo',
     title: 'Review accounting ratios',
   });
   assert.equal(todoRes.applied, true);
   assert.equal(state.personalGoals[0].title, 'Review accounting ratios');
+});
+
+test('parseBatchGradeLines accurately distinguishes matched, ambiguous, and unmatched rows', () => {
+  const state = makeSampleState();
+  const parsed = parseBatchGradeLines(
+    [
+      'Math Assignment 7: 92',
+      'Accounting MyLab Homework 8 = 88%',
+      'Math Assignment: 85',
+      'Bad Line Format',
+      'Unknown Course Quiz: 90',
+    ].join('\n'),
+    { deliverables: state.deliverables, courses: state.courses }
+  );
+
+  assert.equal(parsed.matched.length, 2);
+  assert.equal(parsed.matched[0].deliverable.id, 55);
+  assert.equal(parsed.matched[0].score, 92);
+  assert.equal(parsed.matched[1].deliverable.id, 57);
+  assert.equal(parsed.ambiguous.length, 1);
+  assert.equal(parsed.ambiguous[0].candidates.length, 2);
+  assert.equal(parsed.unmatched.length, 2);
 });
 
 test('parseLocalVoiceCommand preserves course context across multi-turn follow-ups and delivers distinct persona replies', () => {
@@ -156,7 +233,7 @@ test('grade inspection answers specific deliverable grades and overall standing'
   assert.match(overview.reply, /Math: 76\.7%/);
 });
 
-test('future grade forecasting computes slider projection, min-max range, follow-up tweaks, and target needed', () => {
+test('future grade forecasting computes slider projection, min-max range, multi-item scenarios, and target needed', () => {
   const state = makeSampleState();
 
   // Direct math check: banked 34.5 + 90% on Final Exam (35% => 31.5) = 66.0; remaining other = 12 + 4 + 4 = 20%
@@ -175,6 +252,16 @@ test('future grade forecasting computes slider projection, min-max range, follow
   const tweakTurn = parseLocalVoiceCommand('What if I get 95 instead?', state, forecastTurn.nextContext);
   assert.match(tweakTurn.reply, /83\.8%/);
 
+  // Multi-item forecast: 85 on Math Assignment 7 (4% => 3.4) + 90 on Math Final Exam (35% => 31.5) + banked 34.5 = 69.4
+  // Remaining = 12% + 4% = 16% * 80% = 12.8 => 82.2%; Floor = 69.4%, Ceiling = 85.4%
+  const multiTurn = parseLocalVoiceCommand(
+    'What would my final grade be if I get 85 on Math assignment 7 and 90 on the Math final exam?',
+    makeSampleState(),
+    { lastCourseCode: null, whatIfTarget: 80, personaId: 'scarlett' }
+  );
+  assert.match(multiTurn.reply, /82\.2%/);
+  assert.match(multiTurn.reply, /69\.4% floor to 85\.4% ceiling/);
+
   // Reverse target solver: to get 85% in Math with 80% on other 20% (16 pts) + 34.5 banked = 50.5 pts, need 34.5/35 = 98.6%
   const needTurn = parseLocalVoiceCommand(
     'What do I need on the Math final exam to get an 85?',
@@ -183,6 +270,38 @@ test('future grade forecasting computes slider projection, min-max range, follow
   );
   assert.match(needTurn.reply, /98\.6%/);
   assert.match(needTurn.reply, /Final Exam/);
+});
+
+test('voice commands update course goals, complete to-dos, schedule study blocks, and inspect awaiting grades', () => {
+  const state = makeSampleState();
+
+  const goalTurn = parseLocalVoiceCommand('Set my Math goal to 92%', state, {
+    lastCourseCode: null,
+    whatIfTarget: 80,
+    personaId: 'scarlett',
+  });
+  assert.equal(goalTurn.actions[0].type, 'update_course_goal');
+  assert.equal(state.courses.find((c) => c.code === 'MATS2000').goal, 92);
+
+  const todoTurn = parseLocalVoiceCommand('Check off pay rent', state, goalTurn.nextContext);
+  assert.equal(todoTurn.actions[0].type, 'toggle_todo');
+  assert.equal(state.personalGoals.find((g) => g.id === 101).done, true);
+
+  const blockAddTurn = parseLocalVoiceCommand(
+    'Add study block for Accounting on 2026-12-07: Practice balance sheets',
+    state,
+    todoTurn.nextContext
+  );
+  assert.equal(blockAddTurn.actions[0].type, 'add_study_block');
+  assert.equal(state.studyBlocks.length, 2);
+  assert.equal(state.studyBlocks[0].course, 'ACTG1000');
+
+  const blockDoneTurn = parseLocalVoiceCommand('Complete my Humanities study block', state, blockAddTurn.nextContext);
+  assert.equal(blockDoneTurn.actions[0].type, 'toggle_study_block');
+  assert.equal(state.studyBlocks.find((b) => b.id === 1).done, true);
+
+  const awaitingTurn = parseLocalVoiceCommand('What am I waiting to be graded on?', state, blockDoneTurn.nextContext);
+  assert.match(awaitingTurn.reply, /Online Quiz & Review Set/);
 });
 
 test('splitSpeechIntoChunks breaks long Quick-Cast briefings cleanly for iOS WebKit', () => {
