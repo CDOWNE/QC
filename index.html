@@ -3095,9 +3095,14 @@ function syncCalendarEvents_(state) {
       <div id="qcLiveErrorBanner" class="hidden w-full rounded-xl bg-rose-500/15 border border-rose-500/30 px-3.5 py-2.5 text-left text-xs text-rose-200"></div>
 
       <div class="w-full rounded-2xl bg-[#0D1424]/90 border border-sky-400/25 p-4 text-left space-y-2.5">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2">
           <p class="text-[10px] font-bold uppercase tracking-widest text-sky-400">QC Response</p>
-          <span id="qcLiveContextBadge" class="text-[10px] font-mono text-slate-400">0 turns in context</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="qcLiveReplayBtn" onclick="replayLastQcReply()" class="touch-manipulation px-2 py-0.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-[10px] font-bold text-sky-200 transition">
+              Read Aloud
+            </button>
+            <span id="qcLiveContextBadge" class="text-[10px] font-mono text-slate-400">0 turns in context</span>
+          </div>
         </div>
         <p id="qcLiveAssistantReply" class="text-sm text-slate-100 leading-relaxed">Ready when you are, Colin. Ask about your grades, forecast a final score, or log an assignment grade.</p>
         <div id="qcLiveHistoryFeed" class="hidden max-h-36 overflow-y-auto pt-2 border-t border-slate-800/80 space-y-1.5 text-xs"></div>
@@ -4214,6 +4219,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
     let qcSpeechReqId = 0;
     let qcQuickCastPlaying = false;
     let qcSpeechWatchdogTimer = null;
+    let qcSpeechStartGuardTimer = null;
     let qcSpeechKeepAliveTimer = null;
     let qcIosAudioUnlocked = false;
     let qcLivePersonaId = 'scarlett';
@@ -4246,22 +4252,28 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
     }
 
-    function unlockIosSpeechSynthesis() {
+    function wakeIosWebAudioContext() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!window.__qcAudioCtx) {
+          window.__qcAudioCtx = new AudioCtx();
+        }
+        if (window.__qcAudioCtx.state === 'suspended') {
+          window.__qcAudioCtx.resume().catch(() => {});
+        }
+      } catch {}
+    }
+
+    // Wake AudioContext and preload voice list on modal open without queuing
+    // a dummy utterance that could collide with iOS AVAudioSession mic capture.
+    function primeIosSpeechOnModalOpen() {
+      wakeIosWebAudioContext();
       if (!('speechSynthesis' in window)) return;
       try {
+        window.speechSynthesis.getVoices?.();
         if (typeof window.speechSynthesis.resume === 'function') {
           window.speechSynthesis.resume();
-        }
-        // Trigger voice enumeration on WebKit inside gesture
-        window.speechSynthesis.getVoices?.();
-        if (isIosDevice() && !qcIosAudioUnlocked && !window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
-          const primer = new SpeechSynthesisUtterance(' ');
-          primer.volume = 0;
-          primer.rate = 10;
-          primer.onend = () => { qcIosAudioUnlocked = true; };
-          primer.onerror = () => { qcIosAudioUnlocked = true; };
-          window.speechSynthesis.speak(primer);
-          qcIosAudioUnlocked = true;
         }
       } catch {}
     }
@@ -4341,6 +4353,10 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         clearTimeout(qcSpeechWatchdogTimer);
         qcSpeechWatchdogTimer = null;
       }
+      if (qcSpeechStartGuardTimer) {
+        clearTimeout(qcSpeechStartGuardTimer);
+        qcSpeechStartGuardTimer = null;
+      }
       if (qcSpeechKeepAliveTimer) {
         clearInterval(qcSpeechKeepAliveTimer);
         qcSpeechKeepAliveTimer = null;
@@ -4351,6 +4367,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       qcSpeechReqId++;
       qcQuickCastPlaying = false;
       clearSpeechTimers();
+      window.__qcActiveUtterance = null;
       if ('speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch {}
       }
@@ -4370,7 +4387,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       return clean.match(new RegExp(`.{1,${maxLen}}(?:\\s|$)`, 'g'))?.map(s => s.trim()).filter(Boolean) || [clean];
     }
 
-    function speakQcUtterance(text, { onStartSpeaking, onDone } = {}) {
+    function speakQcUtterance(text, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
       const reqId = ++qcSpeechReqId;
       clearSpeechTimers();
 
@@ -4394,7 +4411,8 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       }
 
       const profile = resolveActiveSpeechProfile();
-      let started = false;
+      let uiStarted = false;
+      let audioActuallyStarted = false;
       let completed = false;
       let idx = 0;
 
@@ -4402,6 +4420,10 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         if (completed) return;
         completed = true;
         clearSpeechTimers();
+        window.__qcActiveUtterance = null;
+        if (!audioActuallyStarted && reqId === qcSpeechReqId) {
+          onAudioBlocked?.();
+        }
         if (reqId === qcSpeechReqId) onDone?.();
       };
 
@@ -4414,9 +4436,9 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         try {
           if (synth.paused) synth.resume();
         } catch {}
-      }, 4500);
+      }, 4000);
 
-      const speakNextChunk = (allowVoice = true) => {
+      const speakNextChunk = (allowVoice = true, hasRetriedDefaultVoice = false) => {
         if (reqId !== qcSpeechReqId || completed) return;
         if (idx >= chunks.length) {
           finishAll();
@@ -4425,52 +4447,77 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
 
         const chunkText = chunks[idx];
         const utter = new SpeechSynthesisUtterance(chunkText);
+        // Prevent iOS Safari WebKit garbage collection from dropping onend/onstart
+        window.__qcActiveUtterance = utter;
+
         if (allowVoice && profile.voice) {
           try { utter.voice = profile.voice; } catch {}
         }
         utter.lang = profile.lang || 'en-GB';
-        utter.pitch = profile.pitch;
-        utter.rate = profile.rate;
+        utter.pitch = Math.min(2, Math.max(0.5, Number(profile.pitch) || 1));
+        utter.rate = Math.min(2, Math.max(0.5, Number(profile.rate) || 1));
 
         let chunkSettled = false;
+        let chunkStarted = false;
+
         const advanceChunk = () => {
           if (chunkSettled || reqId !== qcSpeechReqId || completed) return;
           chunkSettled = true;
           clearTimeout(qcSpeechWatchdogTimer);
+          clearTimeout(qcSpeechStartGuardTimer);
           idx++;
           if (idx >= chunks.length) {
             finishAll();
           } else {
-            speakNextChunk(allowVoice);
+            speakNextChunk(allowVoice, hasRetriedDefaultVoice);
           }
         };
 
         utter.onstart = () => {
-          if (!started && reqId === qcSpeechReqId) {
-            started = true;
+          chunkStarted = true;
+          audioActuallyStarted = true;
+          qcIosAudioUnlocked = true;
+          clearTimeout(qcSpeechStartGuardTimer);
+          if (!uiStarted && reqId === qcSpeechReqId) {
+            uiStarted = true;
             onStartSpeaking?.();
           }
         };
         utter.onend = advanceChunk;
         utter.onerror = (ev) => {
           if (chunkSettled || reqId !== qcSpeechReqId || completed) return;
-          // If an iOS or remote browser voice rejected playback, retry once using device default voice for lang
-          if (allowVoice && ev?.error !== 'interrupted' && ev?.error !== 'canceled') {
+          clearTimeout(qcSpeechStartGuardTimer);
+          if (allowVoice && !hasRetriedDefaultVoice && ev?.error !== 'interrupted' && ev?.error !== 'canceled') {
             chunkSettled = true;
             clearTimeout(qcSpeechWatchdogTimer);
-            speakNextChunk(false);
+            try { synth.cancel(); } catch {}
+            speakNextChunk(false, true);
             return;
           }
           advanceChunk();
         };
+
+        // Startup guard: if an iOS selected voice stays silent without firing onstart within 2200ms,
+        // retry using default system voice for language.
+        clearTimeout(qcSpeechStartGuardTimer);
+        if (idx === 0 && allowVoice && profile.voice && !hasRetriedDefaultVoice) {
+          qcSpeechStartGuardTimer = setTimeout(() => {
+            if (!chunkStarted && !chunkSettled && reqId === qcSpeechReqId && !completed) {
+              chunkSettled = true;
+              clearTimeout(qcSpeechWatchdogTimer);
+              try { synth.cancel(); } catch {}
+              speakNextChunk(false, true);
+            }
+          }, 2200);
+        }
 
         // Adaptive watchdog per chunk so iOS WebKit never freezes indefinitely if onend is dropped
         const watchdogMs = Math.max(6000, chunkText.length * 110);
         clearTimeout(qcSpeechWatchdogTimer);
         qcSpeechWatchdogTimer = setTimeout(advanceChunk, watchdogMs);
 
-        if (!started) {
-          started = true;
+        if (!uiStarted) {
+          uiStarted = true;
           onStartSpeaking?.();
         }
 
@@ -4482,18 +4529,18 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         }
       };
 
-      // Call synchronously inside user gesture when idle (required for iPhone Safari);
-      // only yield 45ms when cancelling active playback so iOS doesn't swallow the new utterance.
+      // Always speak synchronously inside tap gesture when idle (mandatory on iOS Safari);
+      // only yield 45ms if interrupting active playback.
       if (wasBusy) {
-        setTimeout(() => speakNextChunk(true), 45);
+        setTimeout(() => speakNextChunk(true, false), 45);
       } else {
-        speakNextChunk(true);
+        speakNextChunk(true, false);
       }
     }
 
     function toggleQuickCastAudio() {
       if (qcQuickCastPlaying) { cancelAllSpeech(); return; }
-      unlockIosSpeechSynthesis();
+      wakeIosWebAudioContext();
       syncQcVoiceUi();
       const sum = document.getElementById('quickCastSummary')?.textContent || '';
       const q = document.getElementById('quoteOfTheDay')?.textContent || '';
@@ -4504,6 +4551,9 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       document.getElementById('quickCastPlayLabel').textContent = 'Stop Briefing';
 
       speakQcUtterance(fullText, {
+        onAudioBlocked: () => {
+          showFeedback('Audio Tip', 'If iPhone audio was muted, ensure Silent Mode / Media volume is up and tap Play Briefing again.', 6000);
+        },
         onDone: () => {
           qcQuickCastPlaying = false;
           document.getElementById('quickCastPlayIcon').textContent = '▶';
@@ -4514,7 +4564,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
 
     function openQcLiveMode() {
       cancelAllSpeech();
-      unlockIosSpeechSynthesis();
+      primeIosSpeechOnModalOpen();
       qcLiveOverlayOpen = true;
       showQcLiveError('');
       document.getElementById('qcLiveOverlay')?.classList.remove('hidden');
@@ -4526,7 +4576,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       if (statusEl) {
         if (!hasSpeechRec) {
           statusEl.textContent = isIosDevice()
-            ? 'Type below or use your iPhone keyboard microphone'
+            ? 'Type below or tap keyboard microphone'
             : 'Voice mic unavailable here — type below';
         } else if (isIosDevice()) {
           statusEl.textContent = 'Tap Core Orb to Speak or Type Below';
@@ -4560,8 +4610,10 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       if (qcLiveListening) {
         stopSpeechRecognitionLoop(true);
       }
-      cancelAllSpeech();
-      unlockIosSpeechSynthesis();
+      if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) {
+        cancelAllSpeech();
+      }
+      wakeIosWebAudioContext();
       qcLiveTurnBusy = false;
       const profile = resolveActiveSpeechProfile();
       const line = profile.persona.previewLine;
@@ -4577,6 +4629,30 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         onDone: () => {
           setQcLiveOrbState('idle');
           if (statusEl) statusEl.textContent = 'Tap Core Orb to Speak or Type Below';
+        },
+      });
+    }
+
+    function replayLastQcReply() {
+      const txt = (document.getElementById('qcLiveAssistantReply')?.textContent || '').trim();
+      if (!txt) return;
+      if (qcLiveListening) {
+        stopSpeechRecognitionLoop(true);
+      }
+      if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) {
+        cancelAllSpeech();
+      }
+      wakeIosWebAudioContext();
+      speakQcUtterance(txt, {
+        onStartSpeaking: () => {
+          setQcLiveOrbState('speaking');
+          const statusEl = document.getElementById('qcLiveStatusText');
+          if (statusEl) statusEl.textContent = 'Speaking... (tap orb to interrupt)';
+        },
+        onDone: () => {
+          setQcLiveOrbState('idle');
+          const statusEl = document.getElementById('qcLiveStatusText');
+          if (statusEl) statusEl.textContent = isIosDevice() ? 'Tap Core Orb to Reply or Type Below' : 'Tap Core Orb to Speak or Type Below';
         },
       });
     }
@@ -4663,10 +4739,8 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
     // REFINED PAUSE-AWARE SPEECHRECOGNITION LOOP (NO PREMATURE CUTOFFS)
     // =========================================================================
     function toggleQcLiveListening() {
-      unlockIosSpeechSynthesis();
-
-      // Barge-in if currently speaking
-      if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
+      // Barge-in if currently speaking; never start TTS primer right before rec.start() on iOS
+      if ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
         cancelAllSpeech();
         qcLiveTurnBusy = false;
       }
@@ -4701,11 +4775,11 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRec) {
         document.getElementById('qcLiveStatusText').textContent = ios
-          ? 'Safari voice mic unavailable here — use your iPhone keyboard mic or type below'
+          ? 'Safari voice mic unavailable here — tap keyboard mic or type below'
           : 'Microphone SpeechRecognition unavailable here — type below';
         showQcLiveError(
           ios
-            ? 'Direct orb SpeechRecognition is unavailable in this iOS view (common in Home Screen WebClips or non-Safari iOS browsers). Tap the text field below and use your iPhone keyboard mic.'
+            ? 'Direct orb speech capture is unavailable in this iOS view (Home Screen web apps and some third-party iOS browsers disable WebKit SpeechRecognition). Open in Safari directly or tap the text box below and use your iPhone keyboard microphone.'
             : 'Browser SpeechRecognition is unavailable here. Type your message below.'
         );
         document.getElementById('qcLiveTextInput')?.focus();
@@ -4722,9 +4796,9 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         if (!qcLiveListening || !qcLiveOverlayOpen) return;
         const rec = new SpeechRec();
         qcLiveRec = rec;
-        rec.lang = 'en-US';
+        rec.lang = (navigator.language && navigator.language.startsWith('en')) ? navigator.language : 'en-US';
         rec.interimResults = true;
-        // iOS Safari WebKit throws/stalls on continuous=true; use clean single-utterance mode on iOS
+        // iOS Safari WebKit throws/stalls on continuous=true; use single-utterance mode on iOS
         rec.continuous = !ios;
         rec.maxAlternatives = 1;
 
@@ -4741,7 +4815,6 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
 
         rec.onend = () => {
           if (qcLiveListening && qcLiveOverlayOpen) {
-            // On iOS, if the user already spoke and recognition ended naturally, commit smoothly
             if (ios && qcLiveLoopCtrl?.getTranscript()) {
               qcLiveLoopCtrl.finishManually();
               return;
@@ -4757,14 +4830,14 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         };
 
         rec.onerror = (ev) => {
-          const code = ev?.error || '';
+          const code = ev?.error || 'unknown';
           if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
             stopSpeechRecognitionLoop(true);
             setQcLiveOrbState('idle');
             showQcLiveError(
               ios
-                ? 'iPhone microphone permission or Siri/Dictation is blocked. Enable Microphone & Dictation for Safari in iOS Settings, or tap the keyboard mic below.'
-                : 'Microphone permission is blocked or unavailable. Allow microphone access or type your message below.'
+                ? `iPhone speech capture blocked (${code}). Ensure Settings > General > Keyboard > Enable Dictation is ON and Safari Microphone is allowed, or use the iPhone keyboard mic in the text box below.`
+                : `Microphone permission is blocked or unavailable (${code}). Allow microphone access or type your message below.`
             );
             document.getElementById('qcLiveStatusText').textContent = 'Microphone blocked — type below instead';
           } else if (code === 'network') {
@@ -4772,10 +4845,21 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
             setQcLiveOrbState('idle');
             showQcLiveError('Speech recognition network error — check connection or type below.');
             document.getElementById('qcLiveStatusText').textContent = 'Speech network error — type below';
-          } else if (code === 'no-speech' && ios) {
+          } else if (code === 'no-speech') {
+            if (ios) {
+              stopSpeechRecognitionLoop(true);
+              setQcLiveOrbState('idle');
+              document.getElementById('qcLiveStatusText').textContent = 'No speech heard — tap Core Orb to try again';
+            }
+          } else {
             stopSpeechRecognitionLoop(true);
             setQcLiveOrbState('idle');
-            document.getElementById('qcLiveStatusText').textContent = 'No speech heard — tap Core Orb to try again';
+            showQcLiveError(
+              ios
+                ? `iPhone speech recognition stopped (${code}). Try tapping the Core Orb again, or tap the text box below and use the keyboard mic.`
+                : `Speech recognition stopped (${code}). Tap Core Orb again or type below.`
+            );
+            document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to try again or type below';
           }
         };
 
@@ -4784,7 +4868,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         } catch (err) {
           stopSpeechRecognitionLoop(true);
           setQcLiveOrbState('idle');
-          showQcLiveError('Could not start microphone here. Tap Core Orb again or type below.');
+          showQcLiveError(`Could not start microphone (${err?.message || 'start failed'}). Tap Core Orb again or type below.`);
         }
       };
 
@@ -4812,7 +4896,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
             document.getElementById('qcLiveStatusText').textContent = 'No speech detected — tap orb to try again';
             return;
           }
-          runQcLiveTurn(spoken);
+          runQcLiveTurn(spoken, { fromVoice: true });
         },
       });
 
@@ -4827,7 +4911,7 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
 
     function handleQcLiveTextSubmit(e) {
       e.preventDefault();
-      unlockIosSpeechSynthesis();
+      wakeIosWebAudioContext();
       const inp = document.getElementById('qcLiveTextInput');
       const txt = (inp?.value || '').trim();
       if (!txt) return;
@@ -4840,10 +4924,10 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
         cancelAllSpeech();
         qcLiveTurnBusy = false;
       }
-      runQcLiveTurn(txt);
+      runQcLiveTurn(txt, { fromVoice: false });
     }
 
-    function runQcLiveTurn(text) {
+    function runQcLiveTurn(text, { fromVoice = false } = {}) {
       if (qcLiveTurnBusy || !window.QcLogic) return;
       qcLiveTurnBusy = true;
       const clean = text.trim();
@@ -4872,30 +4956,50 @@ HUMA1012 Presentations: 86" class="w-full p-3 rounded-xl bg-slate-950 border bor
       appendQcHistory('model', reply);
       document.getElementById('qcLiveAssistantReply').textContent = reply;
 
-      speakQcUtterance(reply, {
-        onStartSpeaking: () => {
-          setQcLiveOrbState('speaking');
-          document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
-        },
-        onDone: () => {
+      const speakNow = () => {
+        if (!qcLiveOverlayOpen) {
           qcLiveTurnBusy = false;
           setQcLiveOrbState('idle');
-          const hasSpeechRec = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-          // iOS Safari forbids mic activation outside a direct tap gesture, so prompt tap-to-reply cleanly on iOS
-          if (qcLiveHandsFree && qcLiveOverlayOpen && hasSpeechRec && !isIosDevice()) {
-            document.getElementById('qcLiveStatusText').textContent = 'Ready — resuming microphone loop...';
-            setTimeout(() => {
-              if (qcLiveOverlayOpen && qcLiveHandsFree && !qcLiveTurnBusy) {
-                startSpeechRecognitionLoop();
-              }
-            }, 250);
-          } else {
-            document.getElementById('qcLiveStatusText').textContent = isIosDevice()
-              ? 'Tap Core Orb to Reply or Type Below'
-              : 'Tap Core Orb to Speak or Type Below';
-          }
-        },
-      });
+          return;
+        }
+        speakQcUtterance(reply, {
+          onStartSpeaking: () => {
+            setQcLiveOrbState('speaking');
+            document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
+          },
+          onAudioBlocked: () => {
+            if (isIosDevice() && qcLiveOverlayOpen) {
+              showQcLiveError('Tap "Read Aloud" above to hear the spoken reply on iPhone.');
+            }
+          },
+          onDone: () => {
+            qcLiveTurnBusy = false;
+            setQcLiveOrbState('idle');
+            const hasSpeechRec = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+            // iOS Safari forbids mic activation outside a direct tap gesture, so prompt tap-to-reply cleanly on iOS
+            if (qcLiveHandsFree && qcLiveOverlayOpen && hasSpeechRec && !isIosDevice()) {
+              document.getElementById('qcLiveStatusText').textContent = 'Ready — resuming microphone loop...';
+              setTimeout(() => {
+                if (qcLiveOverlayOpen && qcLiveHandsFree && !qcLiveTurnBusy) {
+                  startSpeechRecognitionLoop();
+                }
+              }, 250);
+            } else {
+              document.getElementById('qcLiveStatusText').textContent = isIosDevice()
+                ? 'Tap Core Orb to Reply or Type Below'
+                : 'Tap Core Orb to Speak or Type Below';
+            }
+          },
+        });
+      };
+
+      // On iOS after a voice turn, allow 180ms for WebKit AVAudioSession to release the mic
+      // and restore loudspeaker output before speaking. For typed turns, speak synchronously!
+      if (fromVoice && isIosDevice()) {
+        setTimeout(speakNow, 180);
+      } else {
+        speakNow();
+      }
     }
 
     // =========================================================================
