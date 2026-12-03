@@ -904,7 +904,7 @@
             <span id="qcLiveContextBadge" class="text-[11px] font-mono text-slate-400">0 turns in context</span>
           </div>
         </div>
-        <p id="qcLiveAssistantReply" class="text-sm text-slate-100 leading-relaxed">Ready when you are, Colin. Ask about your grades, forecast a final score, or log an assignment grade.</p>
+        <p id="qcLiveAssistantReply" class="text-sm text-slate-100 leading-relaxed">Ready when you are, Colin. Ask anything about your classes, grades, deadlines, study plan, or life tasks.</p>
         <div id="qcLiveHistoryFeed" class="hidden max-h-36 overflow-y-auto pt-2 border-t border-slate-800/80 space-y-1.5 text-xs"></div>
       </div>
 
@@ -914,7 +914,7 @@
       </form>
     </div>
 
-    <p class="text-[11px] text-slate-500 text-center">Pause-aware voice loop with multi-turn memory • Updates sync to Google Sheets &amp; Calendar</p>
+    <p class="text-[11px] text-slate-500 text-center">Full-context AI assistant with voice capture &amp; memory • Updates sync to Google Sheets &amp; Calendar</p>
   </div>
 
   <!-- ======================================================================= -->
@@ -2573,32 +2573,133 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     // =========================================================================
-    // ASK QC COMMAND BAR
+    // ASK QC COMMAND BAR & SHARED GEMINI CLIENT BRIDGE
     // =========================================================================
-    function handleQcCommand(e) {
-      e.preventDefault();
-      const inp = document.getElementById('qcCommandInput');
-      const raw = (inp?.value || '').trim();
-      if (!raw) return;
-      inp.value = '';
-      const lower = raw.toLowerCase();
+    let qcServerHealth = { checked: false, reachable: false, aiConfigured: false };
+    let qcOmnibarHistory = [];
 
-      if (/^\s*(?:open|show|view|go\s+to|switch\s+to)?\s*(?:the\s+)?(?:weekly\s+)?radar\b/i.test(lower) || /\b(?:open|show|view|switch\s+to)\s+(?:next\s+week|week\s+\d+)\b/i.test(lower)) {
-        const wkMatch = lower.match(/\bweek\s+(\d+)\b/i);
-        selectedRadarWeek = wkMatch ? Math.min(14, Math.max(1, Number(wkMatch[1]))) : Math.min(14, termConfig.currentWeek + 1);
-        switchTab('radar');
-        showFeedback('Weekly Radar', `Showing Week ${selectedRadarWeek} workload.`);
-        return;
+    async function checkQcServerHealth() {
+      if (location.protocol === 'file:') {
+        qcServerHealth = { checked: true, reachable: false, aiConfigured: false };
+        return qcServerHealth;
+      }
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) throw new Error('Health check failed');
+        const data = await res.json();
+        qcServerHealth = {
+          checked: true,
+          reachable: true,
+          aiConfigured: Boolean(data?.aiConfigured),
+        };
+      } catch {
+        qcServerHealth = { checked: true, reachable: false, aiConfigured: false };
+      }
+      return qcServerHealth;
+    }
+
+    function applyServerQcActions(actions = []) {
+      if (!Array.isArray(actions) || !actions.length) return false;
+      let stateChanged = false;
+      for (const act of actions) {
+        if (!act || !act.type) continue;
+        if (act.type === 'switch_app_view') {
+          if (act.week && act.view === 'radar') {
+            selectedRadarWeek = Math.min(14, Math.max(1, Number(act.week)));
+          }
+          if (act.view === 'deliverables') {
+            const cf = document.getElementById('filterCourse');
+            const wf = document.getElementById('filterWeek');
+            if (cf) cf.value = act.courseCode || 'ALL';
+            if (wf) wf.value = act.week ? String(act.week) : 'ALL';
+            renderDeliverablesTable();
+          }
+          switchTab(act.view || 'dashboard');
+          continue;
+        }
+        if (window.QcLogic?.applyQcAction) {
+          const applied = window.QcLogic.applyQcAction(
+            { courses, deliverables, personalGoals, studyBlocks, termConfig },
+            act
+          );
+          if (applied?.applied) {
+            stateChanged = true;
+            if (act.type === 'add_todo' || act.type === 'toggle_todo') {
+              goalsLastModified = Date.now();
+            }
+          }
+        }
+      }
+      if (stateChanged) {
+        markLocalDirty();
+        renderAll();
+        pushStateToBackend(false);
+      }
+      return stateChanged;
+    }
+
+    async function askQcAssistant({
+      message = '',
+      audioBase64 = null,
+      mimeType = 'audio/webm',
+      returnVoiceAudio = false,
+      history = [],
+      source = 'text',
+    }) {
+      const clean = String(message || '').trim();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const clientTime = new Date().toLocaleString([], {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      if (location.protocol !== 'file:') {
+        const payload = {
+          message: clean,
+          history,
+          state: { termConfig, courses, deliverables, personalGoals, studyBlocks },
+          whatIfTarget,
+          personaId: qcLivePersonaId,
+          todayIso,
+          clientTime,
+          source: source || (audioBase64 ? 'voice' : 'text'),
+          returnVoiceAudio: Boolean(returnVoiceAudio || source === 'voice' || audioBase64),
+        };
+        if (audioBase64) {
+          payload.audioBase64 = audioBase64;
+          payload.mimeType = mimeType;
+        }
+
+        const res = await fetch('/api/qc/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || `Assistant request failed (${res.status})`);
+        }
+        applyServerQcActions(data.actions || []);
+        return {
+          reply: data.reply,
+          audioBase64: data.audioBase64 || null,
+          actions: data.actions || [],
+          usedServer: true,
+        };
       }
 
+      // Offline standalone fallback (only when opened via file:// with no server)
       if (window.QcLogic?.parseLocalVoiceCommand) {
         const parsed = window.QcLogic.parseLocalVoiceCommand(
-          raw,
+          clean,
           { courses, deliverables, personalGoals, studyBlocks, termConfig },
           { ...qcLocalContext, whatIfTarget, personaId: qcLivePersonaId }
         );
         qcLocalContext = { ...parsed.nextContext, personaId: qcLivePersonaId };
-
         if (parsed.actions?.length) {
           if (parsed.actions.some(a => a.type === 'add_todo' || a.type === 'toggle_todo')) {
             goalsLastModified = Date.now();
@@ -2606,20 +2707,34 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           markLocalDirty();
           renderAll();
           pushStateToBackend(false);
-          showFeedback('QC Executed', parsed.reply, 8500);
-          return;
         }
-
-        if (qcLocalContext.pendingDisambiguation) {
-          showFeedback('Clarify Item', parsed.reply, 12000);
-          return;
-        }
-
-        showFeedback('QC Answer', parsed.reply, 9000);
-        return;
+        return { reply: parsed.reply, actions: parsed.actions || [], usedServer: false };
       }
+      throw new Error('Assistant engine unavailable.');
+    }
 
-      showFeedback('QC Ready', `Try "Got 90 on Math assignment 7" or tap Live.`);
+    async function handleQcCommand(e) {
+      e.preventDefault();
+      const inp = document.getElementById('qcCommandInput');
+      const raw = (inp?.value || '').trim();
+      if (!raw) return;
+      inp.value = '';
+      showFeedback('Thinking', 'Asking QC...', 15000);
+
+      try {
+        const result = await askQcAssistant({
+          message: raw,
+          history: qcOmnibarHistory,
+          source: 'text',
+        });
+        qcOmnibarHistory.push({ role: 'user', text: raw });
+        qcOmnibarHistory.push({ role: 'model', text: result.reply });
+        if (qcOmnibarHistory.length > 16) qcOmnibarHistory = qcOmnibarHistory.slice(-16);
+
+        showFeedback(result.actions?.length ? 'QC Updated' : 'QC Answer', result.reply, 14000);
+      } catch (err) {
+        showFeedback('QC Notice', err?.message || 'Unable to reach assistant right now.', 9000);
+      }
     }
 
     // =========================================================================
@@ -2684,6 +2799,12 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     let qcLiveListening = false;
     let qcLiveRec = null;
     let qcLiveLoopCtrl = null;
+    let qcLiveRestartTimer = null;
+    let qcLiveMediaRecorder = null;
+    let qcLiveMediaStream = null;
+    let qcLiveVadTimer = null;
+    let qcLiveAudioChunks = [];
+    let qcLiveListenSessionId = 0;
     let qcLiveTurnBusy = false;
     let qcLiveOverlayOpen = false;
     let qcConversationHistory = []; // [{ role: 'user'|'model', text }]
@@ -2704,18 +2825,19 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     function wakeIosWebAudioContext() {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
+        if (!AudioCtx) return null;
         if (!window.__qcAudioCtx) {
           window.__qcAudioCtx = new AudioCtx();
         }
         if (window.__qcAudioCtx.state === 'suspended') {
           window.__qcAudioCtx.resume().catch(() => {});
         }
-      } catch {}
+        return window.__qcAudioCtx;
+      } catch {
+        return null;
+      }
     }
 
-    // Wake AudioContext and preload voice list on modal open without queuing
-    // a dummy utterance that could collide with iOS AVAudioSession mic capture.
     function primeIosSpeechOnModalOpen() {
       wakeIosWebAudioContext();
       if (!('speechSynthesis' in window)) return;
@@ -2764,17 +2886,11 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       }
       const badge = document.getElementById('qcLiveEngineBadge');
       if (badge) {
-        badge.textContent = `${profile.persona.accentLabel || 'Local'} • ${profile.persona.name}`;
+        badge.textContent = `${profile.persona.accentLabel || 'Voice'} • ${profile.persona.name}`;
       }
       const meta = document.getElementById('qcLiveVoiceMeta');
       if (meta) {
-        if (profile.voice?.name && profile.accentMatched === false) {
-          meta.textContent = `${profile.persona.tagline} (${profile.persona.accentLabel} pack missing on device — using ${profile.voice.name})`;
-        } else if (profile.voice?.name) {
-          meta.textContent = `${profile.persona.tagline} • ${profile.voice.name}`;
-        } else {
-          meta.textContent = profile.persona.tagline;
-        }
+        meta.textContent = profile.persona.tagline;
       }
     }
     window.syncQcVoiceUi = syncQcVoiceUi;
@@ -2812,10 +2928,29 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       }
     }
 
+    function stopActiveAudioSource() {
+      if (window.__qcActiveAudioSource) {
+        try {
+          window.__qcActiveAudioSource.onended = null;
+          window.__qcActiveAudioSource.stop(0);
+          window.__qcActiveAudioSource.disconnect();
+        } catch {}
+        window.__qcActiveAudioSource = null;
+      }
+      if (window.__qcHtmlAudio) {
+        try {
+          window.__qcHtmlAudio.pause();
+          window.__qcHtmlAudio.removeAttribute('src');
+        } catch {}
+        window.__qcHtmlAudio = null;
+      }
+    }
+
     function cancelAllSpeech() {
       qcSpeechReqId++;
       qcQuickCastPlaying = false;
       clearSpeechTimers();
+      stopActiveAudioSource();
       window.__qcActiveUtterance = null;
       if ('speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch {}
@@ -2836,10 +2971,94 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       return clean.match(new RegExp(`.{1,${maxLen}}(?:\\s|$)`, 'g'))?.map(s => s.trim()).filter(Boolean) || [clean];
     }
 
-    function speakQcUtterance(text, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
-      const reqId = ++qcSpeechReqId;
+    async function playAudioBase64Wav(base64Wav, reqId = null, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
+      if (!base64Wav) {
+        onDone?.();
+        return false;
+      }
       clearSpeechTimers();
+      stopActiveAudioSource();
 
+      const binary = atob(base64Wav);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+
+      const ctx = wakeIosWebAudioContext();
+      if (ctx) {
+        try {
+          if (ctx.state === 'suspended') {
+            await ctx.resume().catch(() => {});
+          }
+          const audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+          if (reqId !== null && reqId !== undefined && reqId !== qcSpeechReqId) return true;
+          const src = ctx.createBufferSource();
+          src.buffer = audioBuf;
+          src.connect(ctx.destination);
+          window.__qcActiveAudioSource = src;
+          let finished = false;
+          const finishAudio = () => {
+            if (finished) return;
+            finished = true;
+            if (window.__qcActiveAudioSource === src) {
+              window.__qcActiveAudioSource = null;
+            }
+            if (reqId === null || reqId === undefined || reqId === qcSpeechReqId) onDone?.();
+          };
+          src.onended = finishAudio;
+          onStartSpeaking?.();
+          src.start(0);
+          return true;
+        } catch {
+          // Fall through to HTML5 Audio element if decodeAudioData fails
+        }
+      }
+
+      const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+      const audioEl = new Audio(blobUrl);
+      window.__qcHtmlAudio = audioEl;
+      let finished = false;
+      const cleanupEl = () => {
+        if (finished) return;
+        finished = true;
+        URL.revokeObjectURL(blobUrl);
+        if (window.__qcHtmlAudio === audioEl) window.__qcHtmlAudio = null;
+      };
+      audioEl.onended = () => {
+        cleanupEl();
+        if (reqId === null || reqId === undefined || reqId === qcSpeechReqId) onDone?.();
+      };
+      audioEl.onerror = () => {
+        cleanupEl();
+        if (reqId === null || reqId === undefined || reqId === qcSpeechReqId) onDone?.();
+      };
+      onStartSpeaking?.();
+      try {
+        await audioEl.play();
+      } catch {
+        cleanupEl();
+        onAudioBlocked?.();
+        if (reqId === null || reqId === undefined || reqId === qcSpeechReqId) onDone?.();
+      }
+      return true;
+    }
+
+    async function speakViaServerTts(text, reqId, { onStartSpeaking, onDone, onAudioBlocked }) {
+      const res = await fetch('/api/qc/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, personaId: qcLivePersonaId }),
+      });
+      if (reqId !== qcSpeechReqId) return true;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok || !data?.audioBase64) {
+        throw new Error(data?.error || 'TTS failed');
+      }
+      return playAudioBase64Wav(data.audioBase64, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+    }
+
+    function speakWithBrowserSpeechSynthesis(text, reqId, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
       if (!('speechSynthesis' in window)) {
         onStartSpeaking?.();
         onDone?.();
@@ -2876,7 +3095,6 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         if (reqId === qcSpeechReqId) onDone?.();
       };
 
-      // WebKit long-speech pause guard
       qcSpeechKeepAliveTimer = setInterval(() => {
         if (reqId !== qcSpeechReqId || completed) {
           clearSpeechTimers();
@@ -2896,7 +3114,6 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
         const chunkText = chunks[idx];
         const utter = new SpeechSynthesisUtterance(chunkText);
-        // Prevent iOS Safari WebKit garbage collection from dropping onend/onstart
         window.__qcActiveUtterance = utter;
 
         if (allowVoice && profile.voice) {
@@ -2946,8 +3163,6 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           advanceChunk();
         };
 
-        // Startup guard: if an iOS selected voice stays silent without firing onstart within 2200ms,
-        // retry using default system voice for language.
         clearTimeout(qcSpeechStartGuardTimer);
         if (idx === 0 && allowVoice && profile.voice && !hasRetriedDefaultVoice) {
           qcSpeechStartGuardTimer = setTimeout(() => {
@@ -2960,7 +3175,6 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           }, 2200);
         }
 
-        // Adaptive watchdog per chunk so iOS WebKit never freezes indefinitely if onend is dropped
         const watchdogMs = Math.max(6000, chunkText.length * 110);
         clearTimeout(qcSpeechWatchdogTimer);
         qcSpeechWatchdogTimer = setTimeout(advanceChunk, watchdogMs);
@@ -2978,8 +3192,6 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         }
       };
 
-      // Always speak synchronously inside tap gesture when idle (mandatory on iOS Safari);
-      // only yield 45ms if interrupting active playback.
       if (wasBusy) {
         setTimeout(() => speakNextChunk(true, false), 45);
       } else {
@@ -2987,13 +3199,58 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       }
     }
 
+    function speakQcUtterance(text, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
+      const reqId = ++qcSpeechReqId;
+      clearSpeechTimers();
+      stopActiveAudioSource();
+
+      const cleanSpeech = String(text || '')
+        .replace(/[“”"]/g, '')
+        .replace(/\s*—\s*/g, ', by ')
+        .replace(/[*_`#]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!cleanSpeech) {
+        onStartSpeaking?.();
+        onDone?.();
+        return;
+      }
+
+      if (location.protocol !== 'file:' && qcServerHealth.aiConfigured) {
+        speakViaServerTts(cleanSpeech, reqId, { onStartSpeaking, onDone, onAudioBlocked }).catch(() => {
+          if (reqId !== qcSpeechReqId) return;
+          speakWithBrowserSpeechSynthesis(cleanSpeech, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+        });
+        return;
+      }
+
+      speakWithBrowserSpeechSynthesis(cleanSpeech, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+    }
+
     function toggleQuickCastAudio() {
       if (qcQuickCastPlaying) { cancelAllSpeech(); return; }
       wakeIosWebAudioContext();
       syncQcVoiceUi();
-      const sum = document.getElementById('quickCastSummary')?.textContent || '';
-      const q = document.getElementById('quoteOfTheDay')?.textContent || '';
-      const fullText = `${sum} Quote of the day: ${q}`;
+      const sum = (document.getElementById('quickCastSummary')?.textContent || '').trim();
+      const q = (document.getElementById('quoteOfTheDay')?.textContent || '').trim();
+
+      const cleanSum = sum
+        .replace(/[*_`#]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/[\.\s]*$/, '.');
+
+      const cleanQuote = q
+        .replace(/[“”"]/g, '')
+        .replace(/\s*—\s*/g, ', by ')
+        .replace(/[*_`#]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/[\.\s]*$/, '.');
+
+      const fullText = cleanSum && cleanQuote
+        ? `${cleanSum} Here is your quote of the day: ${cleanQuote}`
+        : (cleanSum || cleanQuote || 'All academic systems are ready.');
 
       qcQuickCastPlaying = true;
       document.getElementById('quickCastPlayIcon').textContent = '■';
@@ -3001,7 +3258,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
       speakQcUtterance(fullText, {
         onAudioBlocked: () => {
-          showFeedback('Audio Tip', 'If iPhone audio was muted, ensure Silent Mode / Media volume is up and tap Play Briefing again.', 6000);
+          showFeedback('Audio Tip', 'If audio was muted, check volume / Silent Mode and tap Play Briefing again.', 6000);
         },
         onDone: () => {
           qcQuickCastPlaying = false;
@@ -3019,16 +3276,18 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       document.getElementById('qcLiveOverlay')?.classList.remove('hidden');
       syncQcVoiceUi();
       renderQcConversationHistory();
+      connectQcLiveWebSocket();
 
+      const hasMedia = Boolean(navigator.mediaDevices?.getUserMedia);
       const hasSpeechRec = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
       const statusEl = document.getElementById('qcLiveStatusText');
       if (statusEl) {
-        if (!hasSpeechRec) {
+        if (!hasMedia && !hasSpeechRec) {
           statusEl.textContent = isIosDevice()
             ? 'Type below or tap keyboard microphone'
             : 'Voice mic unavailable here — type below';
-        } else if (isIosDevice()) {
-          statusEl.textContent = 'Tap Core Orb to Speak or Type Below';
+        } else {
+          statusEl.textContent = 'Connecting Live Audio... (tap Core Orb to speak)';
         }
       }
     }
@@ -3036,6 +3295,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     function closeQcLiveMode() {
       qcLiveOverlayOpen = false;
       stopSpeechRecognitionLoop(true);
+      disconnectQcLiveWebSocket();
       cancelAllSpeech();
       qcLiveTurnBusy = false;
       setQcLiveOrbState('idle');
@@ -3053,15 +3313,17 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         localStorage.setItem(QC_VOICE_STORAGE_KEY, qcLivePersonaId);
       } catch {}
       syncQcVoiceUi();
+      if (qcLiveWs && (qcLiveWs.readyState === WebSocket.OPEN || qcLiveWs.readyState === WebSocket.CONNECTING)) {
+        disconnectQcLiveWebSocket();
+        if (qcLiveOverlayOpen) connectQcLiveWebSocket();
+      }
     }
 
     function previewQcLiveVoice() {
       if (qcLiveListening) {
         stopSpeechRecognitionLoop(true);
       }
-      if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) {
-        cancelAllSpeech();
-      }
+      cancelAllSpeech();
       wakeIosWebAudioContext();
       qcLiveTurnBusy = false;
       const profile = resolveActiveSpeechProfile();
@@ -3088,9 +3350,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       if (qcLiveListening) {
         stopSpeechRecognitionLoop(true);
       }
-      if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) {
-        cancelAllSpeech();
-      }
+      cancelAllSpeech();
       wakeIosWebAudioContext();
       speakQcUtterance(txt, {
         onStartSpeaking: () => {
@@ -3101,7 +3361,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         onDone: () => {
           setQcLiveOrbState('idle');
           const statusEl = document.getElementById('qcLiveStatusText');
-          if (statusEl) statusEl.textContent = isIosDevice() ? 'Tap Core Orb to Reply or Type Below' : 'Tap Core Orb to Speak or Type Below';
+          if (statusEl) statusEl.textContent = 'Tap Core Orb to Speak or Type Below';
         },
       });
     }
@@ -3185,25 +3445,419 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     // =========================================================================
-    // REFINED PAUSE-AWARE SPEECHRECOGNITION LOOP (NO PREMATURE CUTOFFS)
+    // RELIABLE VOICE CAPTURE (GEMINI AUDIO TRANSCRIPTION + TURN-LOCKED FALLBACK)
     // =========================================================================
+    // =========================================================================
+    // QC LIVE ULTRA-FAST ENGINE: GEMINI MULTIMODAL LIVE API (WEBSOCKET /live)
+    // + SINGLE-PASS MULTIMODAL REST FALLBACK + TIGHT 750MS VAD & BARGE-IN
+    // =========================================================================
+    let qcLiveWs = null;
+    let qcLiveWsReady = false;
+    let qcLiveWsConnecting = false;
+    let liveAssistantTurnReset = true;
+    let liveNextChunkStartTime = 0;
+    let liveActiveSources = [];
+    let liveOutputAudioCtx = null;
+    let liveInputAudioCtx = null;
+    let liveInputNode = null;
+    let liveInputStream = null;
+
+    function downsampleAudioBuffer(buffer, inSampleRate, outSampleRate = 16000) {
+      if (inSampleRate === outSampleRate) return buffer;
+      const ratio = inSampleRate / outSampleRate;
+      const newLen = Math.round(buffer.length / ratio);
+      const result = new Float32Array(newLen);
+      let offsetResult = 0;
+      let offsetBuffer = 0;
+      while (offsetResult < result.length) {
+        const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+        let accum = 0;
+        let count = 0;
+        for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+          accum += buffer[i];
+          count++;
+        }
+        result[offsetResult] = count > 0 ? (accum / count) : 0;
+        offsetResult++;
+        offsetBuffer = nextOffsetBuffer;
+      }
+      return result;
+    }
+
+    function floatTo16BitPcmBuffer(samples) {
+      const buffer = new ArrayBuffer(samples.length * 2);
+      const view = new DataView(buffer);
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return buffer;
+    }
+
+    function arrayBufferToBase64String(buffer) {
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      const len = bytes.byteLength;
+      for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    function playIncomingLiveAudioChunk(base64Audio) {
+      if (!base64Audio) return;
+      if (!liveOutputAudioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        liveOutputAudioCtx = new AudioCtx({ sampleRate: 24000 });
+      }
+      if (liveOutputAudioCtx.state === 'suspended') {
+        liveOutputAudioCtx.resume().catch(() => {});
+      }
+
+      const binary = atob(base64Audio);
+      const sampleCount = Math.floor(binary.length / 2);
+      const floatSamples = new Float32Array(sampleCount);
+      for (let i = 0; i < sampleCount; i++) {
+        const b1 = binary.charCodeAt(i * 2);
+        const b2 = binary.charCodeAt(i * 2 + 1);
+        let int16 = b1 | (b2 << 8);
+        if (int16 >= 0x8000) int16 -= 0x10000;
+        floatSamples[i] = int16 / 32768.0;
+      }
+
+      const buffer = liveOutputAudioCtx.createBuffer(1, sampleCount, 24000);
+      buffer.copyToChannel(floatSamples, 0);
+
+      const src = liveOutputAudioCtx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(liveOutputAudioCtx.destination);
+
+      const curTime = liveOutputAudioCtx.currentTime;
+      const startTime = Math.max(curTime, liveNextChunkStartTime);
+      src.start(startTime);
+      liveNextChunkStartTime = startTime + buffer.duration;
+      liveActiveSources.push(src);
+
+      setQcLiveOrbState('speaking');
+      const statusEl = document.getElementById('qcLiveStatusText');
+      if (statusEl) statusEl.textContent = 'Speaking... (barge in anytime)';
+
+      src.onended = () => {
+        const idx = liveActiveSources.indexOf(src);
+        if (idx >= 0) liveActiveSources.splice(idx, 1);
+        if (liveActiveSources.length === 0 && liveOutputAudioCtx.currentTime >= liveNextChunkStartTime - 0.05) {
+          if (qcLiveListening) {
+            setQcLiveOrbState('listening');
+            if (statusEl) statusEl.textContent = 'Listening... speak naturally';
+          } else {
+            setQcLiveOrbState('idle');
+            if (statusEl) statusEl.textContent = 'Tap Core Orb to Speak or Type Below';
+          }
+        }
+      };
+    }
+
+    function cancelLiveAudioPlayback() {
+      for (const src of liveActiveSources) {
+        try { src.stop(); } catch {}
+      }
+      liveActiveSources = [];
+      if (liveOutputAudioCtx) {
+        liveNextChunkStartTime = liveOutputAudioCtx.currentTime;
+      }
+      if (qcLiveListening) {
+        setQcLiveOrbState('listening');
+        const statusEl = document.getElementById('qcLiveStatusText');
+        if (statusEl) statusEl.textContent = 'Listening... speak naturally';
+      }
+    }
+
+    function connectQcLiveWebSocket() {
+      if (location.protocol === 'file:') return;
+      if (qcLiveWs && (qcLiveWs.readyState === WebSocket.OPEN || qcLiveWs.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      try {
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${location.host}/live`;
+        qcLiveWs = new WebSocket(wsUrl);
+        qcLiveWsConnecting = true;
+        qcLiveWsReady = false;
+
+        qcLiveWs.onopen = () => {
+          qcLiveWsConnecting = false;
+          const todayIso = new Date().toISOString().slice(0, 10);
+          const clientTime = new Date().toLocaleString([], {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          qcLiveWs.send(JSON.stringify({
+            type: 'init',
+            personaId: qcLivePersonaId,
+            state: { termConfig, courses, deliverables, personalGoals, studyBlocks },
+            whatIfTarget,
+            todayIso,
+            clientTime,
+          }));
+        };
+
+        qcLiveWs.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'ready') {
+              qcLiveWsReady = true;
+              qcLiveWsConnecting = false;
+              if (qcLiveOverlayOpen) {
+                const statusEl = document.getElementById('qcLiveStatusText');
+                if (statusEl && (statusEl.textContent.includes('Connecting') || statusEl.textContent.includes('tap Core Orb'))) {
+                  statusEl.textContent = 'Ultra-Fast Live Audio Ready — tap Core Orb to speak';
+                }
+              }
+            } else if (msg.type === 'audio') {
+              if (msg.audio) {
+                playIncomingLiveAudioChunk(msg.audio);
+              }
+            } else if (msg.type === 'interrupted') {
+              cancelLiveAudioPlayback();
+            } else if (msg.type === 'user_transcript') {
+              if (msg.text) {
+                const tr = document.getElementById('qcLiveUserTranscript');
+                if (tr) tr.textContent = `You: “${msg.text}”`;
+              }
+            } else if (msg.type === 'assistant_text') {
+              if (msg.text) {
+                const rep = document.getElementById('qcLiveAssistantReply');
+                if (rep) {
+                  if (liveAssistantTurnReset) {
+                    rep.textContent = msg.text;
+                    liveAssistantTurnReset = false;
+                  } else {
+                    rep.textContent += msg.text;
+                  }
+                }
+              }
+            } else if (msg.type === 'actions') {
+              if (Array.isArray(msg.actions) && msg.actions.length > 0) {
+                applyServerQcActions(msg.actions);
+                showFeedback('QC Live Updated', 'Dashboard updated from voice command.', 6000);
+              }
+            } else if (msg.type === 'turn_complete') {
+              liveAssistantTurnReset = true;
+              const userText = document.getElementById('qcLiveUserTranscript')?.textContent?.replace(/^You:\s*[“”"]?/, '')?.replace(/[“”"]?$/, '') || '';
+              const modelText = document.getElementById('qcLiveAssistantReply')?.textContent || '';
+              if (userText && modelText) {
+                appendQcHistory('user', userText);
+                appendQcHistory('model', modelText);
+              }
+              if (!qcLiveHandsFree) {
+                stopLivePcmCapture();
+                qcLiveListening = false;
+              }
+            } else if (msg.type === 'error') {
+              qcLiveWsReady = false;
+              console.warn('Live WebSocket warning:', msg.error);
+            }
+          } catch (e) {
+            console.error('Error parsing live WS message:', e);
+          }
+        };
+
+        qcLiveWs.onerror = () => {
+          qcLiveWsReady = false;
+          qcLiveWsConnecting = false;
+        };
+
+        qcLiveWs.onclose = () => {
+          qcLiveWsReady = false;
+          qcLiveWsConnecting = false;
+          qcLiveWs = null;
+        };
+      } catch (e) {
+        qcLiveWsReady = false;
+        qcLiveWsConnecting = false;
+        qcLiveWs = null;
+      }
+    }
+
+    function disconnectQcLiveWebSocket() {
+      stopLivePcmCapture();
+      cancelLiveAudioPlayback();
+      if (qcLiveWs) {
+        try { qcLiveWs.close(); } catch {}
+        qcLiveWs = null;
+      }
+      qcLiveWsReady = false;
+      qcLiveWsConnecting = false;
+    }
+
+    async function startLivePcmCapture() {
+      const sessionId = ++qcLiveListenSessionId;
+      qcLiveListening = true;
+      setQcLiveOrbState('listening');
+      const statusEl = document.getElementById('qcLiveStatusText');
+      if (statusEl) statusEl.textContent = 'Listening... speak naturally (barge in anytime)';
+
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch (err) {
+        if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen) return;
+        stopSpeechRecognitionLoop(true);
+        setQcLiveOrbState('idle');
+        const msg = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
+          ? 'Microphone permission blocked. Allow mic access in browser settings or type below.'
+          : `Could not open microphone (${err?.message || 'unavailable'}). You can type below anytime.`;
+        showQcLiveError(msg);
+        if (statusEl) statusEl.textContent = 'Microphone unavailable — type below';
+        return;
+      }
+
+      if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen) {
+        try { stream.getTracks().forEach(t => t.stop()); } catch {}
+        return;
+      }
+
+      liveInputStream = stream;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      liveInputAudioCtx = ctx;
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+
+      const inputSampleRate = ctx.sampleRate;
+      const srcNode = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      liveInputNode = processor;
+
+      let speechFrames = 0;
+      let speechDetected = false;
+      let lastVoiceAt = Date.now();
+
+      processor.onaudioprocess = (e) => {
+        if (sessionId !== qcLiveListenSessionId || !qcLiveListening || !qcLiveOverlayOpen) return;
+        const channelData = e.inputBuffer.getChannelData(0);
+
+        let sumSq = 0;
+        for (let i = 0; i < channelData.length; i++) {
+          sumSq += channelData[i] * channelData[i];
+        }
+        const rms = Math.sqrt(sumSq / channelData.length);
+        const now = Date.now();
+
+        if (rms > 0.015) {
+          speechFrames++;
+          if (speechFrames >= 2) {
+            speechDetected = true;
+            lastVoiceAt = now;
+            if (liveActiveSources.length > 0) {
+              cancelLiveAudioPlayback();
+            }
+            setQcLiveOrbState('listening');
+            const st = document.getElementById('qcLiveStatusText');
+            if (st) st.textContent = 'Hearing you... pause when finished or tap orb';
+          }
+        } else if (speechDetected) {
+          const silentMs = now - lastVoiceAt;
+          // Tightened silence detection: 750ms threshold
+          if (silentMs >= 750) {
+            speechDetected = false;
+            speechFrames = 0;
+            setQcLiveOrbState('thinking');
+            const st = document.getElementById('qcLiveStatusText');
+            if (st) st.textContent = 'QC is replying...';
+          }
+        }
+
+        const pcm16k = downsampleAudioBuffer(channelData, inputSampleRate, 16000);
+        const int16Buffer = floatTo16BitPcmBuffer(pcm16k);
+        const base64Audio = arrayBufferToBase64String(int16Buffer);
+
+        if (qcLiveWs && qcLiveWs.readyState === WebSocket.OPEN && qcLiveWsReady) {
+          qcLiveWs.send(JSON.stringify({ type: 'audio', data: base64Audio }));
+        }
+      };
+
+      srcNode.connect(processor);
+      const dummyGain = ctx.createGain();
+      dummyGain.gain.value = 0;
+      processor.connect(dummyGain);
+      dummyGain.connect(ctx.destination);
+    }
+
+    function stopLivePcmCapture() {
+      if (liveInputNode) {
+        try { liveInputNode.disconnect(); } catch {}
+        liveInputNode = null;
+      }
+      if (liveInputAudioCtx) {
+        try { liveInputAudioCtx.close(); } catch {}
+        liveInputAudioCtx = null;
+      }
+      if (liveInputStream) {
+        try { liveInputStream.getTracks().forEach(t => t.stop()); } catch {}
+        liveInputStream = null;
+      }
+    }
+
     function toggleQcLiveListening() {
-      // Barge-in if currently speaking; never start TTS primer right before rec.start() on iOS
-      if ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+      wakeIosWebAudioContext();
+      if (liveActiveSources.length > 0 || window.__qcActiveAudioSource || window.__qcHtmlAudio || ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending))) {
+        cancelLiveAudioPlayback();
         cancelAllSpeech();
         qcLiveTurnBusy = false;
       }
 
       if (qcLiveListening) {
-        // User manually tapped orb to commit what they spoke immediately
-        qcLiveLoopCtrl?.finishManually();
+        stopSpeechRecognitionLoop(true);
+        setQcLiveOrbState('idle');
+        const st = document.getElementById('qcLiveStatusText');
+        if (st) st.textContent = 'Tap Core Orb to Speak or Type Below';
         return;
       }
       startSpeechRecognitionLoop();
     }
 
     function stopSpeechRecognitionLoop(cancelTurn = true) {
+      qcLiveListenSessionId++;
       qcLiveListening = false;
+      stopLivePcmCapture();
+      if (qcLiveRestartTimer) {
+        clearTimeout(qcLiveRestartTimer);
+        qcLiveRestartTimer = null;
+      }
+      if (qcLiveVadTimer) {
+        clearInterval(qcLiveVadTimer);
+        qcLiveVadTimer = null;
+      }
+      if (qcLiveMediaRecorder) {
+        try {
+          if (cancelTurn) {
+            qcLiveMediaRecorder.onstop = null;
+            qcLiveMediaRecorder.ondataavailable = null;
+          }
+          if (qcLiveMediaRecorder.state === 'recording') {
+            qcLiveMediaRecorder.stop();
+          }
+        } catch {}
+        qcLiveMediaRecorder = null;
+      }
+      if (qcLiveMediaStream) {
+        try {
+          qcLiveMediaStream.getTracks().forEach(t => t.stop());
+        } catch {}
+        qcLiveMediaStream = null;
+      }
       if (cancelTurn && qcLiveLoopCtrl) {
         qcLiveLoopCtrl.cancel();
       }
@@ -3212,46 +3866,281 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           qcLiveRec.onresult = null;
           qcLiveRec.onend = null;
           qcLiveRec.onerror = null;
-          qcLiveRec.stop();
+          if (cancelTurn && typeof qcLiveRec.abort === 'function') {
+            qcLiveRec.abort();
+          } else {
+            qcLiveRec.stop();
+          }
         } catch {}
         qcLiveRec = null;
       }
     }
 
+    function pickSupportedAudioMimeType() {
+      if (typeof MediaRecorder === 'undefined') return '';
+      const candidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/aac',
+      ];
+      for (const m of candidates) {
+        try {
+          if (MediaRecorder.isTypeSupported(m)) return m;
+        } catch {}
+      }
+      return '';
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = String(reader.result || '');
+          const idx = dataUrl.indexOf(',');
+          resolve(idx >= 0 ? dataUrl.slice(idx + 1) : '');
+        };
+        reader.onerror = () => reject(new Error('Could not read audio clip.'));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function startMediaRecorderVoiceCapture() {
+      const sessionId = ++qcLiveListenSessionId;
+      qcLiveListening = true;
+      qcLiveAudioChunks = [];
+      setQcLiveOrbState('listening');
+      document.getElementById('qcLiveUserTranscript').textContent = '';
+      document.getElementById('qcLiveStatusText').textContent = 'Requesting microphone...';
+
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch (err) {
+        if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen) return;
+        stopSpeechRecognitionLoop(true);
+        setQcLiveOrbState('idle');
+        const msg = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
+          ? 'Microphone permission blocked. Allow mic access in browser settings or type below.'
+          : `Could not open microphone (${err?.message || 'unavailable'}). You can type below anytime.`;
+        showQcLiveError(msg);
+        document.getElementById('qcLiveStatusText').textContent = 'Microphone unavailable — type below';
+        return;
+      }
+
+      if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+
+      qcLiveMediaStream = stream;
+      const chosenMime = pickSupportedAudioMimeType();
+      let recorder;
+      try {
+        recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
+      qcLiveMediaRecorder = recorder;
+
+      let speechFrames = 0;
+      let speechDetected = false;
+      let lastVoiceAt = Date.now();
+      const startedAt = Date.now();
+
+      try {
+        const ctx = wakeIosWebAudioContext();
+        if (ctx) {
+          const srcNode = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 1024;
+          srcNode.connect(analyser);
+          const dataArray = new Uint8Array(analyser.fftSize);
+
+          qcLiveVadTimer = setInterval(() => {
+            if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen || recorder.state !== 'recording') {
+              clearInterval(qcLiveVadTimer);
+              qcLiveVadTimer = null;
+              return;
+            }
+            analyser.getByteTimeDomainData(dataArray);
+            let sumSq = 0;
+            for (let i = 0; i < dataArray.length; i++) {
+              const norm = (dataArray[i] - 128) / 128;
+              sumSq += norm * norm;
+            }
+            const rms = Math.sqrt(sumSq / dataArray.length);
+            const now = Date.now();
+            if (rms > 0.015) {
+              speechFrames++;
+              if (speechFrames >= 2) {
+                speechDetected = true;
+                lastVoiceAt = now;
+                document.getElementById('qcLiveStatusText').textContent = 'Hearing you... pause when finished or tap orb';
+              }
+            }
+            // Tightened silence threshold: 750ms
+            const silentMs = now - lastVoiceAt;
+            const totalMs = now - startedAt;
+            if ((speechDetected && silentMs >= 750) || (!speechDetected && totalMs >= 8000) || totalMs >= 24000) {
+              try {
+                if (recorder.state === 'recording') recorder.stop();
+              } catch {}
+            }
+          }, 80);
+        }
+      } catch {}
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          qcLiveAudioChunks.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        if (qcLiveVadTimer) {
+          clearInterval(qcLiveVadTimer);
+          qcLiveVadTimer = null;
+        }
+        try { stream.getTracks().forEach(t => t.stop()); } catch {}
+        if (qcLiveMediaStream === stream) qcLiveMediaStream = null;
+        if (qcLiveMediaRecorder === recorder) qcLiveMediaRecorder = null;
+
+        if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen) return;
+        qcLiveListening = false;
+
+        const mime = recorder.mimeType || chosenMime || 'audio/webm';
+        const blob = new Blob(qcLiveAudioChunks, { type: mime });
+        qcLiveAudioChunks = [];
+
+        if (blob.size < 800) {
+          setQcLiveOrbState('idle');
+          document.getElementById('qcLiveStatusText').textContent = 'No speech heard — tap Core Orb to speak';
+          return;
+        }
+
+        setQcLiveOrbState('thinking');
+        document.getElementById('qcLiveStatusText').textContent = 'Processing your voice...';
+
+        try {
+          const audioBase64 = await blobToBase64(blob);
+          if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen) return;
+
+          // Single-pass multimodal call with pipelined TTS:
+          const result = await askQcAssistant({
+            audioBase64,
+            mimeType: mime,
+            returnVoiceAudio: true,
+            source: 'voice',
+            history: qcConversationHistory,
+          });
+
+          if (!qcLiveOverlayOpen) return;
+          const reply = result.reply;
+          appendQcHistory('user', 'Spoken query');
+          appendQcHistory('model', reply);
+          document.getElementById('qcLiveAssistantReply').textContent = reply;
+
+          if (result.actions?.length) {
+            showFeedback('QC Live Updated', reply, 8000);
+          }
+
+          if (result.audioBase64) {
+            playAudioBase64Wav(result.audioBase64, null, {
+              onStartSpeaking: () => {
+                setQcLiveOrbState('speaking');
+                document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
+              },
+              onDone: () => {
+                setQcLiveOrbState('idle');
+                document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to Speak or Type Below';
+                if (qcLiveHandsFree && qcLiveOverlayOpen) {
+                  setTimeout(() => {
+                    if (qcLiveOverlayOpen && !qcLiveListening && !qcLiveTurnBusy) startSpeechRecognitionLoop();
+                  }, 400);
+                }
+              },
+            });
+          } else {
+            speakQcUtterance(reply);
+          }
+        } catch (err) {
+          setQcLiveOrbState('idle');
+          showQcLiveError(err?.message || 'Voice error — type below or try again.');
+          document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to try again or type below';
+        }
+      };
+
+      document.getElementById('qcLiveStatusText').textContent = 'Listening... speak naturally (tap orb when done)';
+      try {
+        recorder.start(200);
+      } catch (err) {
+        stopSpeechRecognitionLoop(true);
+        setQcLiveOrbState('idle');
+        showQcLiveError(`Microphone start failed (${err?.message || 'error'}). Type below or try again.`);
+      }
+    }
+
     function startSpeechRecognitionLoop() {
       if (!qcLiveOverlayOpen) return;
+      cancelLiveAudioPlayback();
+      cancelAllSpeech();
+      showQcLiveError('');
+      stopSpeechRecognitionLoop(true);
+
+      // 1. Prefer Gemini Multimodal Live API via WebSocket (/live) for sub-second streaming
+      if (qcLiveWs && qcLiveWsReady) {
+        startLivePcmCapture();
+        return;
+      }
+
+      // 2. Second preference: Single-pass MediaRecorder multimodal REST fallback
+      const canUseMediaRecorder = Boolean(
+        location.protocol !== 'file:' &&
+        qcServerHealth.aiConfigured &&
+        navigator.mediaDevices?.getUserMedia &&
+        typeof MediaRecorder !== 'undefined'
+      );
+      if (canUseMediaRecorder) {
+        startMediaRecorderVoiceCapture();
+        return;
+      }
+
+      // 3. Fallback to turn-locked Web SpeechRecognition
       const ios = isIosDevice();
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRec) {
         document.getElementById('qcLiveStatusText').textContent = ios
-          ? 'Safari voice mic unavailable here — tap keyboard mic or type below'
-          : 'Microphone SpeechRecognition unavailable here — type below';
+          ? 'Voice mic unavailable here — tap keyboard mic or type below'
+          : 'Microphone unavailable here — type below';
         showQcLiveError(
-          ios
-            ? 'Direct orb speech capture is unavailable in this iOS view (Home Screen web apps and some third-party iOS browsers disable WebKit SpeechRecognition). Open in Safari directly or tap the text box below and use your iPhone keyboard microphone.'
-            : 'Browser SpeechRecognition is unavailable here. Type your message below.'
+          location.protocol !== 'file:' && !qcServerHealth.aiConfigured
+            ? 'Gemini API key is not configured on the server yet (Settings > Secrets), and browser SpeechRecognition is unavailable here. Type your message below.'
+            : 'Browser voice capture is unavailable here. Type your message below.'
         );
         document.getElementById('qcLiveTextInput')?.focus();
         return;
       }
 
-      if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) {
-        cancelAllSpeech();
-      }
-      showQcLiveError('');
-      stopSpeechRecognitionLoop(true);
+      const sessionId = ++qcLiveListenSessionId;
 
       const spawnRecognizer = () => {
-        if (!qcLiveListening || !qcLiveOverlayOpen) return;
+        if (sessionId !== qcLiveListenSessionId || !qcLiveListening || !qcLiveOverlayOpen) return;
         const rec = new SpeechRec();
         qcLiveRec = rec;
         rec.lang = (navigator.language && navigator.language.startsWith('en')) ? navigator.language : 'en-US';
         rec.interimResults = true;
-        // iOS Safari WebKit throws/stalls on continuous=true; use single-utterance mode on iOS
         rec.continuous = !ios;
         rec.maxAlternatives = 1;
 
         rec.onresult = (ev) => {
+          if (sessionId !== qcLiveListenSessionId || !qcLiveListening || !qcLiveOverlayOpen) return;
           let finalChunk = '';
           let interimChunk = '';
           for (let i = 0; i < ev.results.length; i++) {
@@ -3263,6 +4152,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         };
 
         rec.onend = () => {
+          if (sessionId !== qcLiveListenSessionId) return;
           if (qcLiveListening && qcLiveOverlayOpen) {
             if (ios && qcLiveLoopCtrl?.getTranscript()) {
               qcLiveLoopCtrl.finishManually();
@@ -3279,15 +4169,13 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         };
 
         rec.onerror = (ev) => {
+          if (sessionId !== qcLiveListenSessionId) return;
           const code = ev?.error || 'unknown';
+          if (code === 'aborted') return;
           if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
             stopSpeechRecognitionLoop(true);
             setQcLiveOrbState('idle');
-            showQcLiveError(
-              ios
-                ? `iPhone speech capture blocked (${code}). Ensure Settings > General > Keyboard > Enable Dictation is ON and Safari Microphone is allowed, or use the iPhone keyboard mic in the text box below.`
-                : `Microphone permission is blocked or unavailable (${code}). Allow microphone access or type your message below.`
-            );
+            showQcLiveError('Microphone permission is blocked or unavailable. Allow microphone access or type below.');
             document.getElementById('qcLiveStatusText').textContent = 'Microphone blocked — type below instead';
           } else if (code === 'network') {
             stopSpeechRecognitionLoop(true);
@@ -3303,11 +4191,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           } else {
             stopSpeechRecognitionLoop(true);
             setQcLiveOrbState('idle');
-            showQcLiveError(
-              ios
-                ? `iPhone speech recognition stopped (${code}). Try tapping the Core Orb again, or tap the text box below and use the keyboard mic.`
-                : `Speech recognition stopped (${code}). Tap Core Orb again or type below.`
-            );
+            showQcLiveError(`Speech recognition stopped (${code}). Tap Core Orb again or type below.`);
             document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to try again or type below';
           }
         };
@@ -3322,23 +4206,29 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       };
 
       qcLiveLoopCtrl = window.QcLogic.createSpeechLoopController({
-        pauseWaitMs: ios ? 1350 : 1750,
+        pauseWaitMs: ios ? 1100 : 1350,
         onStateChange: (st) => {
-          setQcLiveOrbState(st);
+          if (sessionId === qcLiveListenSessionId) setQcLiveOrbState(st);
         },
         onTranscriptUpdate: (combined) => {
+          if (sessionId !== qcLiveListenSessionId) return;
           document.getElementById('qcLiveUserTranscript').textContent = `“${combined}”`;
           document.getElementById('qcLiveStatusText').textContent = ios
             ? 'Listening... tap orb when done'
             : 'Listening... pause briefly when finished';
         },
         onRestartRecognition: () => {
-          if (ios) return;
-          setTimeout(() => {
-            if (qcLiveListening && qcLiveOverlayOpen) spawnRecognizer();
+          if (ios || sessionId !== qcLiveListenSessionId) return;
+          if (qcLiveRestartTimer) clearTimeout(qcLiveRestartTimer);
+          qcLiveRestartTimer = setTimeout(() => {
+            qcLiveRestartTimer = null;
+            if (sessionId === qcLiveListenSessionId && qcLiveListening && qcLiveOverlayOpen) {
+              spawnRecognizer();
+            }
           }, 90);
         },
         onCommitTurn: (spoken) => {
+          if (sessionId !== qcLiveListenSessionId) return;
           stopSpeechRecognitionLoop(false);
           if (!spoken) {
             setQcLiveOrbState('idle');
@@ -3370,36 +4260,60 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         stopSpeechRecognitionLoop(true);
       }
       if (qcLiveTurnBusy) {
+        cancelLiveAudioPlayback();
         cancelAllSpeech();
         qcLiveTurnBusy = false;
       }
+
+      // If Live WebSocket is ready, send real-time text input
+      if (qcLiveWs && qcLiveWsReady) {
+        liveAssistantTurnReset = true;
+        document.getElementById('qcLiveUserTranscript').textContent = `You: “${txt}”`;
+        setQcLiveOrbState('thinking');
+        document.getElementById('qcLiveStatusText').textContent = 'Thinking...';
+        qcLiveWs.send(JSON.stringify({ type: 'text', text: txt }));
+        return;
+      }
+
       runQcLiveTurn(txt, { fromVoice: false });
     }
 
-    function runQcLiveTurn(text, { fromVoice = false } = {}) {
-      if (qcLiveTurnBusy || !window.QcLogic) return;
+    async function runQcLiveTurn(text, { fromVoice = false } = {}) {
+      if (qcLiveTurnBusy) return;
       qcLiveTurnBusy = true;
       const clean = text.trim();
       showQcLiveError('');
       document.getElementById('qcLiveUserTranscript').textContent = `You: “${clean}”`;
       setQcLiveOrbState('thinking');
-      document.getElementById('qcLiveStatusText').textContent = 'Processing...';
+      document.getElementById('qcLiveStatusText').textContent = 'Thinking...';
 
-      const parsed = window.QcLogic.parseLocalVoiceCommand(
-        clean,
-        { courses, deliverables, personalGoals, studyBlocks, termConfig },
-        { ...qcLocalContext, whatIfTarget, personaId: qcLivePersonaId }
-      );
-      const reply = parsed.reply;
-      qcLocalContext = { ...parsed.nextContext, personaId: qcLivePersonaId };
-      if (parsed.actions?.length) {
-        if (parsed.actions.some(a => a.type === 'add_todo' || a.type === 'toggle_todo')) {
-          goalsLastModified = Date.now();
+      let reply = '';
+      let audioBase64 = null;
+      try {
+        const result = await askQcAssistant({
+          message: clean,
+          history: qcConversationHistory,
+          source: fromVoice ? 'voice' : 'text',
+          returnVoiceAudio: fromVoice,
+        });
+        reply = result.reply;
+        audioBase64 = result.audioBase64 || null;
+        if (result.actions?.length) {
+          showFeedback('QC Live Updated', reply, 10000);
         }
-        markLocalDirty();
-        renderAll();
-        pushStateToBackend(false);
-        showFeedback('QC Live Updated', reply);
+      } catch (err) {
+        qcLiveTurnBusy = false;
+        setQcLiveOrbState('idle');
+        const errMsg = err?.message || 'Unable to process request right now.';
+        showQcLiveError(errMsg);
+        document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to try again or type below';
+        return;
+      }
+
+      if (!qcLiveOverlayOpen) {
+        qcLiveTurnBusy = false;
+        setQcLiveOrbState('idle');
+        return;
       }
 
       appendQcHistory('user', clean);
@@ -3412,39 +4326,53 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           setQcLiveOrbState('idle');
           return;
         }
-        speakQcUtterance(reply, {
-          onStartSpeaking: () => {
-            setQcLiveOrbState('speaking');
-            document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
-          },
-          onAudioBlocked: () => {
-            if (isIosDevice() && qcLiveOverlayOpen) {
-              showQcLiveError('Tap "Read Aloud" above to hear the spoken reply on iPhone.');
-            }
-          },
-          onDone: () => {
-            qcLiveTurnBusy = false;
-            setQcLiveOrbState('idle');
-            const hasSpeechRec = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-            // iOS Safari forbids mic activation outside a direct tap gesture, so prompt tap-to-reply cleanly on iOS
-            if (qcLiveHandsFree && qcLiveOverlayOpen && hasSpeechRec && !isIosDevice()) {
-              document.getElementById('qcLiveStatusText').textContent = 'Ready — resuming microphone loop...';
-              setTimeout(() => {
-                if (qcLiveOverlayOpen && qcLiveHandsFree && !qcLiveTurnBusy) {
-                  startSpeechRecognitionLoop();
-                }
-              }, 250);
-            } else {
-              document.getElementById('qcLiveStatusText').textContent = isIosDevice()
-                ? 'Tap Core Orb to Reply or Type Below'
-                : 'Tap Core Orb to Speak or Type Below';
-            }
-          },
-        });
+
+        const onFinished = () => {
+          qcLiveTurnBusy = false;
+          setQcLiveOrbState('idle');
+          const canReopenMic = Boolean(
+            (qcLiveWs && qcLiveWsReady) ||
+            (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && qcServerHealth.aiConfigured) ||
+            (window.SpeechRecognition || window.webkitSpeechRecognition)
+          );
+          if (qcLiveHandsFree && qcLiveOverlayOpen && canReopenMic && !isIosDevice()) {
+            document.getElementById('qcLiveStatusText').textContent = 'Ready — resuming microphone...';
+            setTimeout(() => {
+              if (qcLiveOverlayOpen && qcLiveHandsFree && !qcLiveTurnBusy && !qcLiveListening) {
+                startSpeechRecognitionLoop();
+              }
+            }, 350);
+          } else {
+            document.getElementById('qcLiveStatusText').textContent = isIosDevice()
+              ? 'Tap Core Orb to Reply or Type Below'
+              : 'Tap Core Orb to Speak or Type Below';
+          }
+        };
+
+        if (audioBase64) {
+          playAudioBase64Wav(audioBase64, null, {
+            onStartSpeaking: () => {
+              setQcLiveOrbState('speaking');
+              document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
+            },
+            onDone: onFinished,
+          });
+        } else {
+          speakQcUtterance(reply, {
+            onStartSpeaking: () => {
+              setQcLiveOrbState('speaking');
+              document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
+            },
+            onAudioBlocked: () => {
+              if (isIosDevice() && qcLiveOverlayOpen) {
+                showQcLiveError('Tap "Read Aloud" above to hear the spoken reply on iPhone.');
+              }
+            },
+            onDone: onFinished,
+          });
+        }
       };
 
-      // On iOS after a voice turn, allow 180ms for WebKit AVAudioSession to release the mic
-      // and restore loudspeaker output before speaking. For typed turns, speak synchronously!
       if (fromVoice && isIosDevice()) {
         setTimeout(speakNow, 180);
       } else {
@@ -4050,6 +4978,7 @@ function syncCalendarEvents_(state) {
     // Boot
     (function initQcCommandCenter() {
       syncQcVoiceUi();
+      checkQcServerHealth();
       const codeEl = document.getElementById('appsScriptCodeBlock');
       if (codeEl) codeEl.textContent = getEmbeddedCodeGs();
       try {

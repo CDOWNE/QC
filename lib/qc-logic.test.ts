@@ -15,6 +15,7 @@ import {
   solveTargetScoreNeeded,
   float32ToBase64Pcm16,
   base64Pcm16ToFloat32,
+  buildFullAcademicContext,
 } from './qc-logic.js';
 
 const sampleCourses = [
@@ -408,4 +409,34 @@ test('PCM 16-bit base64 encode/decode round-trip stays within quantization bound
   for (let i = 0; i < input.length; i++) {
     assert.ok(Math.abs(output[i] - input[i]) < 0.001);
   }
+});
+
+test('buildFullAcademicContext includes all courses, deliverables, weekly summary, to-dos, and study blocks', () => {
+  const state = makeSampleState();
+  const ctx = buildFullAcademicContext({
+    ...state,
+    whatIfTarget: 85,
+    todayIso: '2026-12-02',
+  });
+  assert.match(ctx, /TODAY: 2026-12-02/);
+  assert.match(ctx, /Global What-If Remaining Avg Slider: 85%/);
+  assert.match(ctx, /MATS2000 \(Math — Business Mathematics\)/);
+  assert.match(ctx, /ALL DELIVERABLES \(9\):/);
+  assert.match(ctx, /#50 \| MATS2000 \| "Online Quiz & Review Set"/);
+  assert.match(ctx, /Pay rent \(1st of every month\)/);
+  assert.match(ctx, /Rehearse Humanities Presentation/);
+});
+
+test('parseLocalVoiceCommand does not repeat lastCourseCode on unrelated broad questions', () => {
+  const state = makeSampleState();
+  const first = parseLocalVoiceCommand('How am I doing in Math?', state, {
+    lastCourseCode: null,
+    whatIfTarget: 80,
+    personaId: 'scarlett',
+  });
+  assert.equal(first.nextContext.lastCourseCode, 'MATS2000');
+
+  const unrelated = parseLocalVoiceCommand('Can you help me organize my study schedule for finals?', state, first.nextContext);
+  assert.equal(unrelated.nextContext.lastCourseCode, 'MATS2000');
+  assert.doesNotMatch(unrelated.reply, /In Math, you have/);
 });

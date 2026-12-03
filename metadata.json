@@ -1,7 +1,10 @@
 {
   "name": "QC — Colin's College Course Command Center",
-  "description": "Private Fall 2026 academic command center with grade telemetry, weekly workload radar, and QC Live local British voice assistant.",
+  "description": "Private Fall 2026 academic command center with grade telemetry, weekly workload radar, and QC Live conversational voice assistant.",
   "requestFramePermissions": [
     "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
 }
