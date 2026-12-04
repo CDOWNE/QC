@@ -57,27 +57,105 @@ const liveAi = GEMINI_KEY
     })
   : null;
 
+const ELEVENLABS_API_KEY = (process.env.ELEVENLABS_API_KEY || '').trim();
+const ELEVENLABS_MODEL_ID = 'eleven_flash_v2_5';
+const SAFE_VOICE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const ALLOWED_ORIGINS_LIST = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+function isAllowedCorsOrigin(origin, req) {
+  if (!origin) return true;
+  const normalized = String(origin).trim().replace(/\/+$/, '');
+  const reqHost = (req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
+  if (reqHost && (normalized === `https://${reqHost}` || normalized === `http://${reqHost}`)) {
+    return true;
+  }
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) {
+    return true;
+  }
+  if (ALLOWED_ORIGINS_LIST.length > 0) {
+    return ALLOWED_ORIGINS_LIST.includes(normalized);
+  }
+  // When ALLOWED_ORIGINS is not explicitly pinned, allow HTTPS GitHub Pages bookmarks safely
+  return /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(normalized);
+}
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && isAllowedCorsOrigin(origin, req)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  return next();
+});
+
 app.use(express.json({ limit: '25mb' }));
 app.use(express.static(__dirname));
+
+function resolveElevenLabsVoiceId(envKey, fallbackId) {
+  const candidate = (process.env[envKey] || '').trim();
+  return SAFE_VOICE_ID_RE.test(candidate) ? candidate : fallbackId;
+}
 
 const TTS_VOICE_PROFILES = {
   scarlett: {
     voiceName: 'Kore',
+    elevenLabsVoiceId: resolveElevenLabsVoiceId('ELEVENLABS_VOICE_ID_SCARLETT', 'Xb7hH8MSUJpSbSDYk0k2'),
     style: 'Composed, poised British woman with warm, natural, conversational cadence and crisp diction. Helpful and direct.',
   },
   camille: {
     voiceName: 'Zephyr',
+    elevenLabsVoiceId: resolveElevenLabsVoiceId('ELEVENLABS_VOICE_ID_CAMILLE', 'EXAVITQu4vr4xnSDxMaL'),
     style: 'Smooth, understated, assured French-English woman with calm, natural, articulate pacing.',
   },
   sienna: {
     voiceName: 'Zephyr',
+    elevenLabsVoiceId: resolveElevenLabsVoiceId('ELEVENLABS_VOICE_ID_SIENNA', 'pFZP5JQG7iQjIQuC4Bku'),
     style: 'Bright, direct, crisp Australian woman, practical and conversational.',
   },
   madison: {
     voiceName: 'Kore',
+    elevenLabsVoiceId: resolveElevenLabsVoiceId('ELEVENLABS_VOICE_ID_MADISON', '21m00Tcm4TlvDq8ikWAM'),
     style: 'Sharp, upbeat American woman, clear, natural, and efficient.',
   },
 };
+
+function sanitizeVoiceTuning(raw) {
+  const clamp = (val, min, max, def) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return def;
+    return Math.round(Math.min(max, Math.max(min, n)) * 100) / 100;
+  };
+  return {
+    speed: clamp(raw?.speed, 0.85, 1.15, 1.0),
+    stability: clamp(raw?.stability, 0.25, 0.9, 0.55),
+    similarity: clamp(raw?.similarity, 0.45, 0.95, 0.78),
+  };
+}
+
+function extractTokenUsage(resp) {
+  const meta = resp?.usageMetadata || resp?.usage || null;
+  if (!meta) return { promptTokens: 0, outputTokens: 0, totalTokens: 0 };
+  const promptTokens = Number(meta.promptTokenCount || meta.inputTokenCount || 0) || 0;
+  const outputTokens = Number(meta.candidatesTokenCount || meta.outputTokenCount || meta.responseTokenCount || 0) || 0;
+  const thoughtsTokens = Number(meta.thoughtsTokenCount || 0) || 0;
+  const totalTokens = Number(meta.totalTokenCount || promptTokens + outputTokens + thoughtsTokens) || 0;
+  return { promptTokens, outputTokens: outputTokens + thoughtsTokens, totalTokens };
+}
+
+function addTokenUsage(acc, delta) {
+  acc.promptTokens += Number(delta?.promptTokens || 0);
+  acc.outputTokens += Number(delta?.outputTokens || 0);
+  acc.totalTokens += Number(delta?.totalTokens || 0);
+  return acc;
+}
 
 const QC_TOOL_DECLARATIONS = [
   {
@@ -598,7 +676,8 @@ function buildQcSystemInstruction({ persona, academicSnapshot, clientTime, mode 
     '- Academic weeks run Sunday to Sunday.',
     '- Heavy Week flag = >6 deliverables OR >100% combined course weight. High-Weight flag = any single deliverable >=20%. Call these out proactively when relevant.',
     '- Monthly recurring reminder: pay rent on the 1st of every month.',
-    '- Multi-step workflow autonomy: when Colin gives a compound update (e.g., marks an exam submitted AND says he is switching to an essay), execute BOTH parts naturally—update the status, pull the matching deliverable draft context/notes, and coach the next concrete step.',
+    '- STRICT TOOL GUARDRAIL: ONLY call state-changing tools (record_grade, mark_deliverable_status, add_todo, toggle_todo, add_study_block, toggle_study_block, update_course_goal, update_deliverable_notes, generate_outline, save_focus_memory) when Colin\'s CURRENT message explicitly requests that exact action. NEVER invent, guess, or execute unsolicited changes on random deliverables or tasks.',
+    '- Multi-step workflow autonomy: ONLY when Colin explicitly gives a compound update (e.g., marks an exam submitted AND says he is switching to an essay), execute BOTH parts naturally—update the status, pull the matching deliverable draft context/notes, and coach the next concrete step.',
     '- Study Inbox & Outlines: when Colin asks about a dropped-in article/PDF/rubric or wants a discussion/essay outline, check the Study Inbox manifest and call read_inbox_item or generate_outline. If reading or drafting takes a moment, give a concise 1-sentence heads-up.',
     '- Use rolling conversational memory naturally to preserve continuity across sessions without announcing "according to my memory database."',
   ];
@@ -1015,12 +1094,44 @@ function executeToolCall(call, workingState, whatIfTarget, clientActions) {
   }
 }
 
-async function executeToolCallAsync(call, workingState, whatIfTarget, clientActions) {
+async function executeToolCallAsync(call, workingState, whatIfTarget, clientActions, options = {}) {
+  const fetchInboxText = typeof options?.fetchInboxText === 'function' ? options.fetchInboxText : null;
+
+  if (call?.name === 'read_inbox_item') {
+    const args = call.args || {};
+    const picked = findInboxItem(workingState.inboxItems, args.itemId, args.query);
+    if (picked && !picked.extractedText && fetchInboxText) {
+      const fetched = await fetchInboxText(picked.id, args.query || picked.title).catch(() => null);
+      if (typeof fetched === 'string' && fetched) picked.extractedText = fetched;
+      else if (fetched && typeof fetched === 'object' && fetched.text) picked.extractedText = fetched.text;
+    } else if (!picked && fetchInboxText) {
+      const fetched = await fetchInboxText(args.itemId || null, args.query || '').catch(() => null);
+      if (fetched && typeof fetched === 'object' && fetched.text) {
+        workingState.inboxItems = workingState.inboxItems || [];
+        workingState.inboxItems.unshift({
+          id: fetched.id || args.itemId || `inb_live_${Date.now()}`,
+          title: fetched.title || args.query || 'Dropped Document',
+          courseCode: fetched.courseCode || null,
+          fileType: fetched.fileType || 'text',
+          summary: fetched.summary || '',
+          extractedText: fetched.text,
+        });
+      }
+    }
+    return executeToolCall(call, workingState, whatIfTarget, clientActions);
+  }
+
   if (call?.name === 'generate_outline') {
     const args = call.args || {};
     const courses = workingState.courses || [];
     const deliverables = workingState.deliverables || [];
-    const inboxItem = findInboxItem(workingState.inboxItems, args.inboxItemId, args.inboxQuery);
+    let inboxItem = findInboxItem(workingState.inboxItems, args.inboxItemId, args.inboxQuery);
+
+    if (inboxItem && !inboxItem.extractedText && fetchInboxText) {
+      const fetched = await fetchInboxText(inboxItem.id, args.inboxQuery || inboxItem.title).catch(() => null);
+      if (typeof fetched === 'string' && fetched) inboxItem.extractedText = fetched;
+      else if (fetched && typeof fetched === 'object' && fetched.text) inboxItem.extractedText = fetched.text;
+    }
 
     let targetDeliv = null;
     if (args.deliverableId !== undefined && args.deliverableId !== null) {
@@ -1168,11 +1279,13 @@ app.get('/api/health', (req, res) => {
     mode: ai ? 'gemini' : 'local-no-key',
     aiConfigured: Boolean(ai),
     liveAvailable: Boolean(liveAi),
+    elevenLabsConfigured: Boolean(ELEVENLABS_API_KEY),
     models: {
       live: 'gemini-4-live',
-      chat: 'gemini-4-hydrogen',
+      chat: 'gemini-3.1-flash-lite',
       transcribe: 'gemini-3.5-transcribe',
-      tts: 'gemini-3.8-flash-lite-tts',
+      tts: ELEVENLABS_API_KEY ? ELEVENLABS_MODEL_ID : 'gemini-3.8-flash-tts',
+      ttsBackup: 'gemini-3.8-flash-tts',
     },
   });
 });
@@ -1382,97 +1495,187 @@ async function synthesizeViaLiveApiFallback(text, voiceCfg) {
   });
 }
 
-async function generateTtsAudio(ttsClient, text, voiceCfg) {
-  const clippedText = text.slice(0, 1800);
-  const cacheKey = `${voiceCfg.voiceName}|${voiceCfg.style}|${clippedText}`;
-  const cached = getCachedTtsAudio(cacheKey);
-  if (cached) return cached;
+async function synthesizeViaElevenLabs(text, voiceCfg, { tuning, budgetMode = true } = {}) {
+  if (!ELEVENLABS_API_KEY) {
+    throw new Error('ElevenLabs API key is not configured.');
+  }
+  const voiceId = SAFE_VOICE_ID_RE.test(voiceCfg?.elevenLabsVoiceId || '')
+    ? voiceCfg.elevenLabsVoiceId
+    : 'Xb7hH8MSUJpSbSDYk0k2';
+  const outputFormat = budgetMode ? 'mp3_44100_64' : 'mp3_44100_128';
+  const safeTuning = sanitizeVoiceTuning(tuning);
 
-  // Prefer flagship gemini-3.8-flash-tts for rich persona quality, then flash-lite-tts (no retry spam on 429)
-  const models = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
-  let lastErr;
-  for (const model of models) {
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${outputFormat}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'xi-api-key': ELEVENLABS_API_KEY,
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+      },
+      body: JSON.stringify({
+        text,
+        model_id: ELEVENLABS_MODEL_ID,
+        voice_settings: {
+          stability: safeTuning.stability,
+          similarity_boost: safeTuning.similarity,
+          speed: safeTuning.speed,
+        },
+      }),
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      const err = new Error(`ElevenLabs TTS failed (${resp.status}): ${errText.slice(0, 180)}`);
+      err.status = resp.status;
+      throw err;
+    }
+    const arrBuf = await resp.arrayBuffer();
+    if (!arrBuf || arrBuf.byteLength < 64) {
+      throw new Error('ElevenLabs returned empty audio.');
+    }
+    return {
+      audioBase64: Buffer.from(arrBuf).toString('base64'),
+      mimeType: 'audio/mpeg',
+      engine: 'elevenlabs',
+      cached: false,
+      charsUsed: text.length,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function generateTtsAudio(ttsClient, text, voiceCfg, options = {}) {
+  const clippedText = String(text || '').slice(0, 1800);
+  const safeTuning = sanitizeVoiceTuning(options.tuning);
+  const budgetMode = options.budgetMode !== false;
+  const preferEngine = options.preferEngine === 'gemini' ? 'gemini' : 'elevenlabs';
+  const qualityKey = budgetMode ? '64k' : '128k';
+  const cacheKey = `${preferEngine}|${voiceCfg.elevenLabsVoiceId}|${voiceCfg.voiceName}|${safeTuning.speed}|${safeTuning.stability}|${safeTuning.similarity}|${qualityKey}|${clippedText}`;
+  const cached = getCachedTtsAudio(cacheKey);
+  if (cached) {
+    return { ...cached, cached: true, charsUsed: 0 };
+  }
+
+  let lastErr = null;
+
+  // Tier 1 (Standardized Primary): ElevenLabs eleven_flash_v2_5 (compact MP3) when configured
+  if (ELEVENLABS_API_KEY && preferEngine !== 'gemini') {
     try {
-      const response = await ttsClient.models.generateContent({
-        model,
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: clippedText,
-                speechMetadata: {
-                  style: voiceCfg.style,
+      const elResult = await synthesizeViaElevenLabs(clippedText, voiceCfg, {
+        tuning: safeTuning,
+        budgetMode,
+      });
+      setCachedTtsAudio(cacheKey, {
+        audioBase64: elResult.audioBase64,
+        mimeType: elResult.mimeType,
+        engine: elResult.engine,
+      });
+      return elResult;
+    } catch (elErr) {
+      lastErr = elErr;
+      console.warn('ElevenLabs primary TTS failed, falling back to Gemini neural TTS:', elErr?.message);
+    }
+  }
+
+  // Tier 2 & 3 (Automatic Gemini Neural Backup): flagship gemini-3.8-flash-tts -> flash-lite-tts
+  if (ttsClient) {
+    const models = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+    for (const model of models) {
+      try {
+        const response = await ttsClient.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: clippedText,
+                  speechMetadata: {
+                    style: voiceCfg.style,
+                  },
                 },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: voiceCfg.voiceName,
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: voiceCfg.voiceName,
+                },
               },
             },
           },
-        },
-      });
-      const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (inlineData?.data) {
-        const normalized = normalizeTtsWavBase64(inlineData.data, inlineData.mimeType);
-        setCachedTtsAudio(cacheKey, normalized);
-        return normalized;
-      }
-    } catch (err) {
-      lastErr = err;
-      if (!isTransientError(err)) {
-        // Still try next fallback if model is rate-limited/unavailable
-        const code = err?.status || err?.code;
-        if (code !== 404 && code !== 429 && code !== 503) throw err;
+        });
+        const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        if (inlineData?.data) {
+          const normalized = normalizeTtsWavBase64(inlineData.data, inlineData.mimeType);
+          const payload = { audioBase64: normalized, mimeType: 'audio/wav', engine: model };
+          setCachedTtsAudio(cacheKey, payload);
+          return { ...payload, cached: false, charsUsed: 0 };
+        }
+      } catch (err) {
+        lastErr = err;
+        if (!isTransientError(err)) {
+          const code = err?.status || err?.code;
+          if (code !== 404 && code !== 429 && code !== 503) break;
+        }
       }
     }
   }
 
-  // 3rd neural tier: use gemini-4-live's separate native audio quota so TTS 429 never degrades to robotic browser voice
+  // Tier 4: gemini-4-live verbatim native audio fallback
   if (liveAi) {
     try {
       const liveWav = await synthesizeViaLiveApiFallback(clippedText, voiceCfg);
       if (liveWav) {
-        setCachedTtsAudio(cacheKey, liveWav);
-        return liveWav;
+        const payload = { audioBase64: liveWav, mimeType: 'audio/wav', engine: 'gemini-4-live' };
+        setCachedTtsAudio(cacheKey, payload);
+        return { ...payload, cached: false, charsUsed: 0 };
       }
     } catch (liveErr) {
+      lastErr = liveErr;
       console.warn('Live API TTS fallback failed:', liveErr?.message);
     }
   }
 
-  throw lastErr;
+  throw lastErr || new Error('No neural speech synthesis service is currently available.');
 }
 
 app.post('/api/qc/tts', async (req, res) => {
-  if (!ttsAi) {
+  if (!ttsAi && !ELEVENLABS_API_KEY) {
     return res.status(503).json({
       ok: false,
-      error: 'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+      error: 'Voice synthesis is not configured on the server. Add GEMINI_API_KEY or ELEVENLABS_API_KEY in Settings > Secrets.',
     });
   }
   try {
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     const personaId = typeof req.body?.personaId === 'string' ? req.body.personaId : 'scarlett';
+    const budgetMode = req.body?.budgetMode !== false;
+    const preferEngine = req.body?.preferEngine === 'gemini' ? 'gemini' : 'elevenlabs';
+    const tuning = sanitizeVoiceTuning(req.body?.voiceTuning);
     if (!text) {
       return res.status(400).json({ ok: false, error: 'Text is required for speech synthesis.' });
     }
     const voiceCfg = TTS_VOICE_PROFILES[personaId] || TTS_VOICE_PROFILES.scarlett;
-    const base64Audio = await generateTtsAudio(ttsAi, text, voiceCfg);
-    if (!base64Audio) {
+    const result = await generateTtsAudio(ttsAi, text, voiceCfg, { tuning, budgetMode, preferEngine });
+    if (!result?.audioBase64) {
       return res.status(502).json({ ok: false, error: 'Speech model returned empty audio.' });
     }
     return res.json({
       ok: true,
-      audioBase64: base64Audio,
-      mimeType: 'audio/wav',
+      audioBase64: result.audioBase64,
+      mimeType: result.mimeType,
+      engine: result.engine,
+      cached: Boolean(result.cached),
+      charsUsed: Number(result.charsUsed || 0),
     });
   } catch (err) {
     const formatted = formatGeminiError(err);
@@ -1491,10 +1694,63 @@ app.post('/api/qc/chat', async (req, res) => {
     const userMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
     const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.split(';')[0].trim() : 'audio/webm';
-    const returnVoiceAudio = Boolean(req.body?.returnVoiceAudio || req.body?.source === 'voice');
+    const returnVoiceAudio =
+      req.body?.returnVoiceAudio !== undefined
+        ? Boolean(req.body.returnVoiceAudio)
+        : req.body?.source === 'voice';
 
     if (!userMessage && !audioBase64) {
       return res.status(400).json({ ok: false, error: 'Message or audio payload is required.' });
+    }
+
+    const usageTotal = { promptTokens: 0, outputTokens: 0, totalTokens: 0 };
+    let effectiveUserMessage = userMessage;
+    let transcribedText = '';
+
+    // Always transcribe raw voice recordings with dedicated gemini-3.5-transcribe first
+    // so silence/noise returns empty (zero hallucinated tool calls!) and the UI displays what QC heard.
+    if (audioBase64 && !effectiveUserMessage) {
+      const allowedMime = /^(audio|video)\/[a-z0-9.+-]+$/i.test(mimeType) ? mimeType : 'audio/webm';
+      const sttClient = ttsAi || ai;
+      const sttResp = await callWithRetry(() =>
+        sttClient.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: {
+            parts: [
+              { inlineData: { mimeType: allowedMime, data: audioBase64 } },
+              {
+                text:
+                  "Transcribe Colin's spoken speech verbatim into clean English text. " +
+                  'Academic terms he may mention: Business Math, Math, Accounting, Humanities, Management, Multidisciplinary, MyLab, assignments, quizzes, exams, essays, discussion posts, study blocks, to-dos. ' +
+                  'If the clip contains only silence, breathing, clicks, or unintelligible background noise, return an empty string. Return ONLY the transcript text with no quotes or explanation.',
+              },
+            ],
+          },
+        })
+      );
+      addTokenUsage(usageTotal, extractTokenUsage(sttResp));
+      transcribedText = String(sttResp.text || '')
+        .replace(/^["'“”]+|["'“”]+$/g, '')
+        .replace(/^\[(silence|no speech|inaudible|noise|blank_audio)\]$/i, '')
+        .trim();
+
+      if (!transcribedText || transcribedText.length < 2) {
+        return res.json({
+          ok: true,
+          noSpeech: true,
+          transcript: '',
+          reply: '',
+          audioBase64: null,
+          audioMimeType: 'audio/wav',
+          audioEngine: null,
+          audioCached: false,
+          elevenLabsChars: 0,
+          usage: usageTotal,
+          actions: [],
+          model: 'gemini-3.5-transcribe',
+        });
+      }
+      effectiveUserMessage = transcribedText;
     }
 
     const rawState = req.body?.state || {};
@@ -1544,7 +1800,9 @@ app.post('/api/qc/chat', async (req, res) => {
       mode: source === 'voice' ? 'voice' : 'text',
     });
 
-    const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-14) : [];
+    const budgetMode = req.body?.budgetMode !== false;
+    const historyCap = budgetMode ? 8 : 14;
+    const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-historyCap) : [];
     const contents = [];
     for (const turn of rawHistory) {
       if (!turn || typeof turn.text !== 'string' || !turn.text.trim()) continue;
@@ -1556,20 +1814,10 @@ app.post('/api/qc/chat', async (req, res) => {
       }
     }
 
-    if (audioBase64) {
-      const allowedMime = /^(audio|video)\/[a-z0-9.+-]+$/i.test(mimeType) ? mimeType : 'audio/webm';
-      const promptText = userMessage || "Listen directly to Colin's spoken audio above, execute any needed tool calls, and reply in 1-2 concise spoken sentences.";
-      contents.push({
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: allowedMime, data: audioBase64 } },
-          { text: promptText },
-        ],
-      });
-    } else if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
-      contents[contents.length - 1].parts[0].text += '\n' + userMessage;
+    if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+      contents[contents.length - 1].parts[0].text += '\n' + effectiveUserMessage;
     } else {
-      contents.push({ role: 'user', parts: [{ text: userMessage }] });
+      contents.push({ role: 'user', parts: [{ text: effectiveUserMessage }] });
     }
 
     const clientActions = [];
@@ -1588,6 +1836,7 @@ app.post('/api/qc/chat', async (req, res) => {
           config,
         })
       );
+      addTokenUsage(usageTotal, extractTokenUsage(response));
 
       const candidateContent = response.candidates?.[0]?.content;
       const functionCalls = response.functionCalls;
@@ -1620,12 +1869,18 @@ app.post('/api/qc/chat', async (req, res) => {
         : 'I processed that, though I did not get a full response back. Could you ask that again?';
     }
 
-    let ttsAudioBase64 = null;
-    if (returnVoiceAudio && ttsAi) {
+    let ttsResult = null;
+    if (returnVoiceAudio && (ttsAi || ELEVENLABS_API_KEY)) {
       try {
         const voiceCfg = TTS_VOICE_PROFILES[personaId] || TTS_VOICE_PROFILES.scarlett;
         const cleanTtsText = finalReply.replace(/[*_`#]/g, '').slice(0, 1800);
-        ttsAudioBase64 = await generateTtsAudio(ttsAi, cleanTtsText, voiceCfg);
+        const preferEngine = req.body?.preferEngine === 'gemini' ? 'gemini' : 'elevenlabs';
+        const tuning = sanitizeVoiceTuning(req.body?.voiceTuning);
+        ttsResult = await generateTtsAudio(ttsAi, cleanTtsText, voiceCfg, {
+          tuning,
+          budgetMode,
+          preferEngine,
+        });
       } catch (ttsErr) {
         console.warn('Pipelined TTS generation failed:', ttsErr?.message);
       }
@@ -1633,8 +1888,15 @@ app.post('/api/qc/chat', async (req, res) => {
 
     return res.json({
       ok: true,
+      noSpeech: false,
+      transcript: transcribedText || '',
       reply: finalReply,
-      audioBase64: ttsAudioBase64,
+      audioBase64: ttsResult?.audioBase64 || null,
+      audioMimeType: ttsResult?.mimeType || 'audio/wav',
+      audioEngine: ttsResult?.engine || null,
+      audioCached: Boolean(ttsResult?.cached),
+      elevenLabsChars: Number(ttsResult?.charsUsed || 0),
+      usage: usageTotal,
       actions: clientActions,
       model: 'gemini-3.1-flash-lite',
     });
@@ -1663,6 +1925,7 @@ app.post('/api/qc/inbox/ingest', async (req, res) => {
     let extractedText = rawText.slice(0, 45000);
     let summary = '';
 
+    let usage = { promptTokens: 0, outputTokens: 0, totalTokens: 0 };
     if (ai) {
       if (fileBase64) {
         const allowedMime = /^(application\/pdf|text\/[a-z0-9.+-]+|image\/[a-z0-9.+-]+)$/i.test(mimeType)
@@ -1694,6 +1957,7 @@ app.post('/api/qc/inbox/ingest', async (req, res) => {
             },
           })
         );
+        usage = extractTokenUsage(resp);
         const parsed = JSON.parse(String(resp.text || '{}'));
         summary = String(parsed.summary || '').trim().slice(0, 340);
         extractedText = String(parsed.extractedText || '').trim().slice(0, 45000);
@@ -1707,6 +1971,7 @@ app.post('/api/qc/inbox/ingest', async (req, res) => {
             },
           })
         );
+        usage = extractTokenUsage(resp);
         summary = String(resp.text || '').trim().replace(/\s+/g, ' ').slice(0, 340);
       }
     } else {
@@ -1724,7 +1989,7 @@ app.post('/api/qc/inbox/ingest', async (req, res) => {
       generatedOutline: null,
     };
 
-    return res.json({ ok: true, item });
+    return res.json({ ok: true, item, usage });
   } catch (err) {
     const formatted = formatGeminiError(err);
     return res.status(formatted.status).json({ ok: false, error: formatted.error });
@@ -1846,6 +2111,7 @@ app.post('/api/qc/memory/summarize', async (req, res) => {
       ok: true,
       summary,
       activeFocus,
+      usage: extractTokenUsage(resp),
       newPreferences: Array.isArray(parsed.newPreferences)
         ? parsed.newPreferences.map((p) => String(p || '').trim()).filter(Boolean).slice(0, 3)
         : [],
@@ -1861,7 +2127,13 @@ app.post('/api/qc/memory/summarize', async (req, res) => {
 // =============================================================================
 const wss = new WebSocketServer({ server, path: '/live' });
 
-wss.on('connection', (clientWs) => {
+wss.on('connection', (clientWs, req) => {
+  const wsOrigin = req?.headers?.origin;
+  if (wsOrigin && !isAllowedCorsOrigin(wsOrigin, req)) {
+    try { clientWs.close(1008, 'Origin not allowed'); } catch {}
+    return;
+  }
+
   let session = null;
   let closed = false;
   let workingState = null;
@@ -1871,12 +2143,30 @@ wss.on('connection', (clientWs) => {
   let personaId = 'scarlett';
   let todayIso = new Date().toISOString().slice(0, 10);
   let clientTime = '';
+  const pendingInboxRequests = new Map();
 
   const safeSend = (payload) => {
     if (closed || clientWs.readyState !== 1) return;
     try {
       clientWs.send(JSON.stringify(payload));
     } catch {}
+  };
+
+  const requestInboxTextFromClient = (itemId, query) => {
+    return new Promise((resolve) => {
+      if (closed || clientWs.readyState !== 1) return resolve(null);
+      const requestId = `inbreq_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const timer = setTimeout(() => {
+        pendingInboxRequests.delete(requestId);
+        resolve(null);
+      }, 5000);
+      pendingInboxRequests.set(requestId, (payload) => {
+        clearTimeout(timer);
+        pendingInboxRequests.delete(requestId);
+        resolve(payload || null);
+      });
+      safeSend({ type: 'request_inbox_text', requestId, itemId: itemId || null, query: query || '' });
+    });
   };
 
   const buildCurrentInstruction = () => {
@@ -1898,6 +2188,10 @@ wss.on('connection', (clientWs) => {
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    for (const resolveFn of pendingInboxRequests.values()) {
+      try { resolveFn(null); } catch {}
+    }
+    pendingInboxRequests.clear();
     try {
       if (session) session.close();
     } catch {}
@@ -1916,6 +2210,25 @@ wss.on('connection', (clientWs) => {
         return;
       }
 
+      if (msg.type === 'inbox_text_response' && msg.requestId) {
+        const resolver = pendingInboxRequests.get(msg.requestId);
+        if (resolver) {
+          resolver(
+            typeof msg.text === 'string' && msg.text
+              ? {
+                  id: msg.itemId || null,
+                  title: msg.title || '',
+                  courseCode: msg.courseCode || null,
+                  fileType: msg.fileType || 'text',
+                  summary: msg.summary || '',
+                  text: msg.text.slice(0, 45000),
+                }
+              : null
+          );
+        }
+        return;
+      }
+
       if (msg.type === 'init') {
         if (!liveAi) {
           safeSend({
@@ -1927,17 +2240,31 @@ wss.on('connection', (clientWs) => {
 
         personaId = msg.personaId || 'scarlett';
         const rawInboxItems = Array.isArray(msg.inboxItems) ? msg.inboxItems : [];
+        const rawManifest = Array.isArray(msg.inboxManifest) ? msg.inboxManifest : [];
+        // Seed workingState.inboxItems from full items if provided, otherwise lightweight manifest (full text fetched on demand)
+        const seededInbox = rawInboxItems.length > 0
+          ? JSON.parse(JSON.stringify(rawInboxItems))
+          : rawManifest.map((m) => ({
+              id: m.id,
+              title: m.title,
+              courseCode: m.courseCode || null,
+              fileType: m.fileType || 'text',
+              addedAt: m.addedAt || '',
+              summary: m.summary || '',
+              extractedText: '',
+              generatedOutline: m.hasOutline ? '[attached]' : null,
+            }));
         workingState = {
           termConfig: msg.state?.termConfig || { termName: 'Fall 2026 Term', currentWeek: 12, totalWeeks: 14 },
           courses: JSON.parse(JSON.stringify(Array.isArray(msg.state?.courses) ? msg.state.courses : [])),
           deliverables: JSON.parse(JSON.stringify(Array.isArray(msg.state?.deliverables) ? msg.state.deliverables : [])),
           personalGoals: JSON.parse(JSON.stringify(Array.isArray(msg.state?.personalGoals) ? msg.state.personalGoals : [])),
           studyBlocks: JSON.parse(JSON.stringify(Array.isArray(msg.state?.studyBlocks) ? msg.state.studyBlocks : [])),
-          inboxItems: JSON.parse(JSON.stringify(rawInboxItems)),
+          inboxItems: seededInbox,
         };
         voiceMemory = msg.voiceMemory || msg.state?.voiceMemory || null;
-        inboxManifest = Array.isArray(msg.inboxManifest)
-          ? msg.inboxManifest
+        inboxManifest = rawManifest.length > 0
+          ? rawManifest
           : workingState.inboxItems.map((i) => ({
               id: i.id,
               title: i.title,
@@ -1981,6 +2308,10 @@ wss.on('connection', (clientWs) => {
             callbacks: {
               onmessage: (liveMsg) => {
                 if (closed) return;
+                // 0. Forward real usageMetadata when present:
+                if (liveMsg.usageMetadata) {
+                  safeSend({ type: 'usage', usage: extractTokenUsage(liveMsg) });
+                }
                 // 1. Audio parts (24kHz PCM):
                 for (const part of liveMsg.serverContent?.modelTurn?.parts ?? []) {
                   if (part.inlineData?.data) {
@@ -2003,14 +2334,16 @@ wss.on('connection', (clientWs) => {
                 if (status === InteractionStatus.IN_PROGRESS || status === InteractionStatus.IDLE) {
                   safeSend({ type: 'interaction_status', status });
                 }
-                // 5. Non-blocking async function calls:
+                // 5. Non-blocking async function calls (with on-demand inbox text hydration):
                 if (liveMsg.toolCall?.functionCalls?.length) {
                   for (const call of liveMsg.toolCall.functionCalls) {
                     const label = TOOL_LABELS[call.name] || call.name;
                     safeSend({ type: 'tool_status', id: call.id, name: call.name, label, state: 'running' });
                     (async () => {
                       const callActions = [];
-                      const result = await executeToolCallAsync(call, workingState, whatIfTarget, callActions);
+                      const result = await executeToolCallAsync(call, workingState, whatIfTarget, callActions, {
+                        fetchInboxText: requestInboxTextFromClient,
+                      });
                       if (closed || !session) return;
                       if (callActions.length) {
                         safeSend({ type: 'actions', actions: callActions });

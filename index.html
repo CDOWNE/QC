@@ -823,10 +823,23 @@
         </div>
 
         <div class="rounded-xl bg-[#080C14]/70 border border-slate-800/80 p-4 space-y-2.5">
+          <div class="space-y-1">
+            <label for="remoteApiUrlInput" class="text-xs font-semibold text-slate-200">QC Voice &amp; AI Server URL <span class="font-normal text-slate-400">(only needed if opening via GitHub Pages)</span></label>
+            <p class="text-[11px] text-slate-400">GitHub Pages only hosts static files and cannot run QC's neural voice server. For the simplest experience, bookmark your live hosted QC app URL directly—or paste that HTTPS server URL here so your GitHub bookmark connects to it.</p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="remoteApiUrlInput" type="url" placeholder="https://your-live-qc-app.run.app" class="qc-input flex-1 min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-mono">
+            <button type="button" onclick="saveRemoteApiUrl()" class="touch-manipulation min-h-[40px] px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs transition whitespace-nowrap">Save &amp; Test</button>
+            <button type="button" onclick="clearRemoteApiUrl()" class="touch-manipulation min-h-[40px] px-3.5 py-2 rounded-lg bg-[#131B2B] hover:bg-[#192338] border border-slate-700/80 text-xs font-semibold text-slate-300 transition whitespace-nowrap">Reset</button>
+          </div>
+          <p id="remoteApiStatusMessage" class="text-[11px] text-slate-400">Checking current server connection...</p>
+        </div>
+
+        <div class="rounded-xl bg-[#080C14]/70 border border-slate-800/80 p-4 space-y-2.5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 class="text-xs sm:text-sm font-semibold text-slate-100">Export Pre-Linked Standalone HTML</h3>
-              <p class="text-[11px] text-slate-400">Downloads a self-contained <span class="font-mono text-slate-300">index.html</span> with your <span class="font-mono text-slate-300">/exec</span> URL pre-baked for GitHub Pages.</p>
+              <p class="text-[11px] text-slate-400">Downloads a self-contained <span class="font-mono text-slate-300">index.html</span> with your <span class="font-mono text-slate-300">/exec</span> URL and Voice Server URL pre-baked for GitHub Pages.</p>
             </div>
             <button type="button" onclick="downloadStandaloneApp()" class="touch-manipulation min-h-[40px] px-4 py-2 rounded-lg bg-[#131B2B] hover:bg-[#192338] border border-sky-400/35 text-xs font-semibold text-sky-300 shrink-0 transition whitespace-nowrap">
               Download Pre-Linked index.html
@@ -870,30 +883,115 @@
       </div>
     </div>
 
-    <!-- Voice Persona & Hands-Free Controls Bar -->
+    <!-- Static Host Detection Banner (shown only on GitHub Pages / file:// without a live server) -->
+    <div id="qcStaticHostBanner" class="hidden w-full max-w-2xl mt-2.5 rounded-xl bg-amber-500/12 border border-amber-400/35 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-100">
+      <div class="min-w-0">
+        <span class="font-semibold text-amber-300">Static bookmark detected:</span>
+        <span class="text-amber-100/90"> GitHub Pages cannot run QC's neural voice server. Open your live QC app URL directly or link it in Sync.</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="openRemoteServerConfig()" class="touch-manipulation px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] transition whitespace-nowrap">Configure Server URL</button>
+        <button type="button" onclick="dismissStaticHostBanner()" class="touch-manipulation px-2 py-1 rounded-md bg-[#0E1420] border border-amber-400/30 text-amber-200 text-[11px] transition">Dismiss</button>
+      </div>
+    </div>
+
+    <!-- Voice Persona, Engine, Tuning & Hands-Free Controls Bar -->
     <div class="w-full max-w-2xl mt-3 flex flex-col items-center gap-1.5">
       <div class="flex flex-wrap items-center justify-center gap-2">
-        <label class="min-h-[38px] inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0E1420] border border-slate-800 text-xs font-medium text-slate-300 cursor-pointer select-none whitespace-nowrap">
-          <input id="qcLiveHandsFreeToggle" type="checkbox" checked onchange="toggleQcHandsFree(this.checked)" class="w-3.5 h-3.5 rounded accent-sky-400">
-          <span>Hands-Free Loop</span>
-        </label>
+        <select id="qcLiveEngineSelect" onchange="setQcVoiceEngine(this.value)" aria-label="Voice engine mode" class="qc-input min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-medium">
+          <option value="elevenlabs">ElevenLabs Standardized (MP3)</option>
+          <option value="gemini-live">Gemini Live Ultra-Fast</option>
+        </select>
 
-        <div class="inline-flex items-center gap-2">
-          <select id="qcLiveVoiceSelect" onchange="setQcLiveVoice(this.value)" aria-label="Assistant voice and accent" class="qc-input min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium">
+        <div class="inline-flex items-center gap-1.5">
+          <select id="qcLiveVoiceSelect" onchange="setQcLiveVoice(this.value)" aria-label="Assistant voice and accent" class="qc-input min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-medium">
             <option value="scarlett">Scarlett — British (Composed &amp; Poised)</option>
             <option value="camille">Camille — French-English (Chic &amp; Assured)</option>
             <option value="sienna">Sienna — Australian (Direct &amp; Crisp)</option>
             <option value="madison">Madison — American (Sharp &amp; Executive)</option>
           </select>
-          <button type="button" id="qcLiveVoicePreviewBtn" onclick="previewQcLiveVoice()" class="touch-manipulation min-h-[38px] px-3 py-1.5 rounded-lg bg-[#131B2B] hover:bg-[#192338] border border-sky-400/35 text-xs font-semibold text-sky-300 transition whitespace-nowrap">
+          <button type="button" id="qcLiveVoicePreviewBtn" onclick="previewQcLiveVoice()" class="touch-manipulation min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#131B2B] hover:bg-[#192338] border border-sky-400/35 text-xs font-semibold text-sky-300 transition whitespace-nowrap">
             Preview
           </button>
+          <button type="button" onclick="toggleQcVoiceTuningPanel()" class="touch-manipulation min-h-[38px] px-2.5 py-1.5 rounded-lg bg-[#0E1420] hover:bg-[#131B2B] border border-slate-700/80 text-xs font-medium text-slate-300 transition whitespace-nowrap">
+            Tune
+          </button>
         </div>
+
+        <label class="min-h-[38px] inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0E1420] border border-slate-800 text-xs font-medium text-slate-300 cursor-pointer select-none whitespace-nowrap">
+          <input id="qcLiveHandsFreeToggle" type="checkbox" checked onchange="toggleQcHandsFree(this.checked)" class="w-3.5 h-3.5 rounded accent-sky-400">
+          <span>Hands-Free</span>
+        </label>
       </div>
       <p id="qcLiveVoiceMeta" class="text-[11px] text-slate-400 text-center">British • Smooth, poised &amp; effortlessly composed</p>
 
+      <!-- Voice Tuning Drawer (ElevenLabs Stability / Similarity / Speed) -->
+      <div id="qcLiveVoiceTuningPanel" class="hidden w-full max-w-xl rounded-xl bg-[#0B101B] border border-sky-400/25 p-3 text-left space-y-2.5 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-mono font-semibold uppercase tracking-widest text-sky-400">ElevenLabs Voice Tuning</span>
+          <button type="button" onclick="resetQcVoiceTuning()" class="touch-manipulation px-2 py-0.5 rounded bg-[#131B2B] hover:bg-[#192338] border border-slate-700 text-[10px] font-semibold text-slate-300 transition">Reset Defaults</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
+          <label class="space-y-1">
+            <div class="flex justify-between text-slate-300"><span>Speed</span><span id="qcTuneSpeedVal" class="font-mono tabular-nums text-sky-300">1.00×</span></div>
+            <input id="qcTuneSpeed" type="range" min="0.85" max="1.15" step="0.05" value="1.00" oninput="updateQcVoiceTuning('speed', this.value)" class="w-full accent-sky-400">
+          </label>
+          <label class="space-y-1">
+            <div class="flex justify-between text-slate-300"><span>Stability</span><span id="qcTuneStabilityVal" class="font-mono tabular-nums text-sky-300">0.55</span></div>
+            <input id="qcTuneStability" type="range" min="0.25" max="0.90" step="0.05" value="0.55" oninput="updateQcVoiceTuning('stability', this.value)" class="w-full accent-sky-400">
+          </label>
+          <label class="space-y-1">
+            <div class="flex justify-between text-slate-300"><span>Clarity</span><span id="qcTuneSimilarityVal" class="font-mono tabular-nums text-sky-300">0.78</span></div>
+            <input id="qcTuneSimilarity" type="range" min="0.45" max="0.95" step="0.05" value="0.78" oninput="updateQcVoiceTuning('similarity', this.value)" class="w-full accent-sky-400">
+          </label>
+        </div>
+        <p id="qcElevenLabsConfigNote" class="text-[10px] text-slate-400">Applies directly to ElevenLabs Flash v2.5 MP3 synthesis (Gemini neural TTS backup activates automatically if unconfigured or rate-limited).</p>
+      </div>
+
+      <!-- Smart Budget & Live Usage Meter Strip -->
+      <div class="w-full max-w-xl mt-0.5 rounded-xl bg-[#0E1420]/90 border border-slate-800/90 px-3 py-2 space-y-1.5 text-[11px]">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-300">
+            <span id="qcUsageDataLabel" class="text-sky-300">0 KB / 15 MB</span>
+            <span class="text-slate-600">•</span>
+            <span id="qcUsageCharsLabel">0 EL chars</span>
+            <span class="text-slate-600">•</span>
+            <span id="qcUsageTokensLabel">0 tokens</span>
+            <span class="text-slate-600">•</span>
+            <span id="qcUsageCacheLabel" class="text-emerald-300">0 cached</span>
+          </div>
+          <button type="button" onclick="toggleQcUsagePanel()" class="touch-manipulation px-2 py-0.5 rounded-md bg-[#131B2B] hover:bg-[#192338] border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-sky-300 transition whitespace-nowrap">
+            Budget
+          </button>
+        </div>
+        <div class="w-full h-1 rounded-full bg-slate-800 overflow-hidden">
+          <div id="qcUsageBarFill" class="h-full w-0 bg-sky-400 transition-all duration-300"></div>
+        </div>
+      </div>
+
+      <div id="qcLiveUsagePanel" class="hidden w-full max-w-xl rounded-xl bg-[#0B101B] border border-sky-400/25 p-3 text-left space-y-2.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer select-none">
+            <input id="qcBudgetModeToggle" type="checkbox" checked onchange="toggleQcBudgetMode(this.checked)" class="w-3.5 h-3.5 rounded accent-emerald-400">
+            <span>Smart Budget Mode (64 kbps MP3, pause idle mic, on-demand PDFs)</span>
+          </label>
+          <button type="button" onclick="resetQcDailyUsage()" class="touch-manipulation px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[10px] font-semibold text-rose-300 transition">Reset Today</button>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <div class="flex items-center gap-2">
+            <span>Soft Daily Cap:</span>
+            <select id="qcBudgetPresetSelect" onchange="setQcBudgetPreset(this.value)" class="qc-input px-2 py-1 rounded text-[11px]">
+              <option value="light">Light (5 MB · 2.5k chars · 20k tok)</option>
+              <option value="standard" selected>Standard (15 MB · 5k chars · 50k tok)</option>
+              <option value="heavy">Heavy (40 MB · 15k chars · 150k tok)</option>
+            </select>
+          </div>
+          <span id="qcUsageTurnsDetail" class="font-mono tabular-nums text-[10px] text-slate-400">0 turns · Flash = 0.5 credits/char</span>
+        </div>
+      </div>
+
       <!-- Rolling Memory & Active Focus Strip -->
-      <div class="w-full max-w-xl mt-1 rounded-xl bg-[#0E1420]/90 border border-slate-800/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div class="w-full max-w-xl rounded-xl bg-[#0E1420]/90 border border-slate-800/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div class="flex items-center gap-2 min-w-0 flex-1">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
           <span id="qcLiveMemorySummaryText" class="text-slate-300 truncate">Memory ready · 0 prior sessions</span>
@@ -933,6 +1031,13 @@
       <div id="qcLiveToolStatusList" class="hidden w-full flex flex-wrap items-center justify-center gap-2"></div>
 
       <div id="qcLiveErrorBanner" class="hidden w-full rounded-xl bg-rose-500/15 border border-rose-500/35 px-3.5 py-2.5 text-left text-xs text-rose-200"></div>
+      <div id="qcLiveVoiceFallbackBar" class="hidden w-full rounded-xl bg-amber-500/12 border border-amber-400/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left text-xs text-amber-100">
+        <span id="qcLiveVoiceFallbackMsg">Neural voice is temporarily unavailable.</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="retryPendingNeuralSpeech()" class="touch-manipulation px-2.5 py-1 rounded-md bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-[11px] transition">Retry Neural Voice</button>
+          <button type="button" onclick="useDeviceFallbackVoice()" class="touch-manipulation px-2.5 py-1 rounded-md bg-[#131B2B] hover:bg-[#192338] border border-slate-600 text-slate-200 text-[11px] transition">Use Device Voice</button>
+        </div>
+      </div>
 
       <div class="w-full qc-panel rounded-2xl border-sky-400/25 p-4 text-left space-y-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -2849,28 +2954,467 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     // =========================================================================
-    // ASK QC COMMAND BAR & SHARED GEMINI CLIENT BRIDGE
+    // ASK QC COMMAND BAR, REMOTE BACKEND RESOLVER & SMART BUDGET TRACKER
     // =========================================================================
-    let qcServerHealth = { checked: false, reachable: false, aiConfigured: false };
+    const DEFAULT_REMOTE_API_URL = '';
+    const QC_REMOTE_API_STORAGE_KEY = 'qc_remote_api_url_v1';
+    const QC_VOICE_ENGINE_STORAGE_KEY = 'qc_voice_engine_v1';
+    const QC_VOICE_TUNING_STORAGE_KEY = 'qc_voice_tuning_v1';
+    const QC_USAGE_STORAGE_KEY = 'qc_daily_usage_v1';
+    const QC_BRIEFING_CACHE_NAME = 'qc-briefing-audio-v1';
+
+    const QC_BUDGET_PRESETS = {
+      light: { mbCap: 5, charCap: 2500, tokenCap: 20000 },
+      standard: { mbCap: 15, charCap: 5000, tokenCap: 50000 },
+      heavy: { mbCap: 40, charCap: 15000, tokenCap: 150000 },
+    };
+
+    function validateRemoteApiBaseUrl(raw) {
+      const cleaned = String(raw || '').trim().replace(/\/+$/, '');
+      if (!cleaned) return '';
+      try {
+        const parsed = new URL(cleaned);
+        const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+        if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLocal)) {
+          return `${parsed.protocol}//${parsed.host}`;
+        }
+      } catch {}
+      return null;
+    }
+
+    function loadRemoteApiBaseUrl() {
+      try {
+        const saved = localStorage.getItem(QC_REMOTE_API_STORAGE_KEY);
+        if (saved) {
+          const valid = validateRemoteApiBaseUrl(saved);
+          if (valid) return valid;
+        }
+      } catch {}
+      const def = validateRemoteApiBaseUrl(DEFAULT_REMOTE_API_URL);
+      return def || '';
+    }
+
+    let qcRemoteApiBaseUrl = loadRemoteApiBaseUrl();
+    let qcStaticBannerDismissed = false;
+    let qcServerHealth = {
+      checked: false,
+      reachable: false,
+      aiConfigured: false,
+      elevenLabsConfigured: false,
+      models: null,
+    };
     let qcOmnibarHistory = [];
 
+    function isStaticHostEnvironment() {
+      return (
+        location.protocol === 'file:' ||
+        /\.github\.io$/i.test(location.hostname)
+      );
+    }
+
+    function hasConfiguredBackend() {
+      return location.protocol !== 'file:' || Boolean(qcRemoteApiBaseUrl);
+    }
+
+    function getQcApiUrl(path) {
+      const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+      if (qcRemoteApiBaseUrl) return `${qcRemoteApiBaseUrl}${normalizedPath}`;
+      return normalizedPath;
+    }
+
+    function getQcWsUrl(path) {
+      const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+      if (qcRemoteApiBaseUrl) {
+        const u = new URL(qcRemoteApiBaseUrl);
+        const wsProto = u.protocol === 'https:' ? 'wss:' : 'ws:';
+        return `${wsProto}//${u.host}${normalizedPath}`;
+      }
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${wsProto}//${location.host}${normalizedPath}`;
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: ctrl.signal });
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          throw new Error('Request timed out — please check your connection and tap Retry.');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // --- Voice Engine & ElevenLabs Tuning ---
+    let qcVoiceEngine = (() => {
+      try {
+        const saved = localStorage.getItem(QC_VOICE_ENGINE_STORAGE_KEY);
+        if (saved === 'gemini-live' || saved === 'elevenlabs') return saved;
+      } catch {}
+      return 'elevenlabs';
+    })();
+
+    let qcVoiceTuning = (() => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(QC_VOICE_TUNING_STORAGE_KEY) || '{}');
+        return {
+          speed: Number.isFinite(Number(raw.speed)) ? Math.min(1.15, Math.max(0.85, Number(raw.speed))) : 1.0,
+          stability: Number.isFinite(Number(raw.stability)) ? Math.min(0.9, Math.max(0.25, Number(raw.stability))) : 0.55,
+          similarity: Number.isFinite(Number(raw.similarity)) ? Math.min(0.95, Math.max(0.45, Number(raw.similarity))) : 0.78,
+        };
+      } catch {}
+      return { speed: 1.0, stability: 0.55, similarity: 0.78 };
+    })();
+
+    function saveQcVoiceTuning() {
+      try { localStorage.setItem(QC_VOICE_TUNING_STORAGE_KEY, JSON.stringify(qcVoiceTuning)); } catch {}
+    }
+
+    function syncQcVoiceTuningUi() {
+      const s = document.getElementById('qcTuneSpeed');
+      const st = document.getElementById('qcTuneStability');
+      const sm = document.getElementById('qcTuneSimilarity');
+      if (s) s.value = String(qcVoiceTuning.speed);
+      if (st) st.value = String(qcVoiceTuning.stability);
+      if (sm) sm.value = String(qcVoiceTuning.similarity);
+      const sv = document.getElementById('qcTuneSpeedVal');
+      const stv = document.getElementById('qcTuneStabilityVal');
+      const smv = document.getElementById('qcTuneSimilarityVal');
+      if (sv) sv.textContent = `${Number(qcVoiceTuning.speed).toFixed(2)}×`;
+      if (stv) stv.textContent = Number(qcVoiceTuning.stability).toFixed(2);
+      if (smv) smv.textContent = Number(qcVoiceTuning.similarity).toFixed(2);
+      const eng = document.getElementById('qcLiveEngineSelect');
+      if (eng && eng.value !== qcVoiceEngine) eng.value = qcVoiceEngine;
+      const note = document.getElementById('qcElevenLabsConfigNote');
+      if (note && qcServerHealth.checked) {
+        note.textContent = qcServerHealth.elevenLabsConfigured
+          ? 'ElevenLabs Flash v2.5 MP3 active on server (0.5 credits/char). Gemini neural TTS stands by as automatic backup.'
+          : 'Add ELEVENLABS_API_KEY in Settings > Secrets to activate ElevenLabs MP3. Using Gemini neural TTS backup automatically until then.';
+      }
+    }
+
+    function toggleQcVoiceTuningPanel() {
+      document.getElementById('qcLiveVoiceTuningPanel')?.classList.toggle('hidden');
+      syncQcVoiceTuningUi();
+    }
+
+    function updateQcVoiceTuning(key, val) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return;
+      if (key === 'speed') qcVoiceTuning.speed = Math.round(Math.min(1.15, Math.max(0.85, n)) * 100) / 100;
+      if (key === 'stability') qcVoiceTuning.stability = Math.round(Math.min(0.9, Math.max(0.25, n)) * 100) / 100;
+      if (key === 'similarity') qcVoiceTuning.similarity = Math.round(Math.min(0.95, Math.max(0.45, n)) * 100) / 100;
+      saveQcVoiceTuning();
+      syncQcVoiceTuningUi();
+    }
+
+    function resetQcVoiceTuning() {
+      qcVoiceTuning = { speed: 1.0, stability: 0.55, similarity: 0.78 };
+      saveQcVoiceTuning();
+      syncQcVoiceTuningUi();
+    }
+
+    function setQcVoiceEngine(mode) {
+      qcVoiceEngine = mode === 'gemini-live' ? 'gemini-live' : 'elevenlabs';
+      try { localStorage.setItem(QC_VOICE_ENGINE_STORAGE_KEY, qcVoiceEngine); } catch {}
+      syncQcVoiceUi();
+      syncQcVoiceTuningUi();
+      if (qcLiveOverlayOpen) {
+        stopSpeechRecognitionLoop(true);
+        if (qcVoiceEngine === 'gemini-live') {
+          connectQcLiveWebSocket();
+          const st = document.getElementById('qcLiveStatusText');
+          if (st) st.textContent = 'Connecting Gemini Live Audio... (tap Core Orb to speak)';
+        } else {
+          disconnectQcLiveWebSocket();
+          const st = document.getElementById('qcLiveStatusText');
+          if (st) {
+            st.textContent = qcServerHealth.elevenLabsConfigured
+              ? 'ElevenLabs Voice Ready — tap Core Orb to speak'
+              : 'Neural Voice Ready — tap Core Orb to speak';
+          }
+        }
+      }
+    }
+
+    // --- Smart Budget Mode & Daily Usage Meter ---
+    function getTodayDateKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function createFreshUsageBucket(prev = null) {
+      const preset = prev?.preset && QC_BUDGET_PRESETS[prev.preset] ? prev.preset : 'standard';
+      const caps = QC_BUDGET_PRESETS[preset];
+      return {
+        date: getTodayDateKey(),
+        bytesUp: 0,
+        bytesDown: 0,
+        promptTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        elevenLabsChars: 0,
+        voiceTurns: 0,
+        ttsCalls: 0,
+        cacheHits: 0,
+        preset,
+        dailyMbCap: caps.mbCap,
+        dailyCharCap: caps.charCap,
+        dailyTokenCap: caps.tokenCap,
+        budgetModeEnabled: prev?.budgetModeEnabled !== undefined ? Boolean(prev.budgetModeEnabled) : true,
+      };
+    }
+
+    function loadQcUsageBucket() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(QC_USAGE_STORAGE_KEY) || 'null');
+        if (parsed && parsed.date === getTodayDateKey()) {
+          return { ...createFreshUsageBucket(parsed), ...parsed };
+        }
+        if (parsed) return createFreshUsageBucket(parsed);
+      } catch {}
+      return createFreshUsageBucket();
+    }
+
+    let qcUsageBucket = loadQcUsageBucket();
+    let qcUsageSaveTimer = null;
+
+    function persistQcUsageBucket(immediate = false) {
+      const write = () => {
+        try { localStorage.setItem(QC_USAGE_STORAGE_KEY, JSON.stringify(qcUsageBucket)); } catch {}
+      };
+      if (immediate) {
+        clearTimeout(qcUsageSaveTimer);
+        qcUsageSaveTimer = null;
+        write();
+        return;
+      }
+      if (!qcUsageSaveTimer) {
+        qcUsageSaveTimer = setTimeout(() => {
+          qcUsageSaveTimer = null;
+          write();
+        }, 600);
+      }
+    }
+
+    function formatCompactBytes(bytes) {
+      const b = Math.max(0, Number(bytes) || 0);
+      if (b < 1024) return `${Math.round(b)} B`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+      return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function formatCompactCount(n) {
+      const v = Math.max(0, Number(n) || 0);
+      if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+      return String(Math.round(v));
+    }
+
+    function renderQcUsageMeter() {
+      if (qcUsageBucket.date !== getTodayDateKey()) {
+        qcUsageBucket = createFreshUsageBucket(qcUsageBucket);
+        persistQcUsageBucket(true);
+      }
+      const totalBytes = (qcUsageBucket.bytesUp || 0) + (qcUsageBucket.bytesDown || 0);
+      const mbCap = qcUsageBucket.dailyMbCap || 15;
+      const charCap = qcUsageBucket.dailyCharCap || 5000;
+      const tokenCap = qcUsageBucket.dailyTokenCap || 50000;
+
+      const dataEl = document.getElementById('qcUsageDataLabel');
+      const charsEl = document.getElementById('qcUsageCharsLabel');
+      const tokEl = document.getElementById('qcUsageTokensLabel');
+      const cacheEl = document.getElementById('qcUsageCacheLabel');
+      const barEl = document.getElementById('qcUsageBarFill');
+      const detailEl = document.getElementById('qcUsageTurnsDetail');
+      const toggleEl = document.getElementById('qcBudgetModeToggle');
+      const presetEl = document.getElementById('qcBudgetPresetSelect');
+
+      if (dataEl) dataEl.textContent = `${formatCompactBytes(totalBytes)} / ${mbCap} MB`;
+      if (charsEl) charsEl.textContent = `${formatCompactCount(qcUsageBucket.elevenLabsChars)} EL chars`;
+      if (tokEl) tokEl.textContent = `${formatCompactCount(qcUsageBucket.totalTokens)} tok`;
+      if (cacheEl) cacheEl.textContent = `${qcUsageBucket.cacheHits || 0} cached`;
+      if (detailEl) {
+        const estCredits = Math.ceil((qcUsageBucket.elevenLabsChars || 0) * 0.5);
+        detailEl.textContent = `${qcUsageBucket.voiceTurns || 0} turns · ~${formatCompactCount(estCredits)} Flash credits`;
+      }
+      if (toggleEl) toggleEl.checked = Boolean(qcUsageBucket.budgetModeEnabled);
+      if (presetEl && presetEl.value !== (qcUsageBucket.preset || 'standard')) {
+        presetEl.value = qcUsageBucket.preset || 'standard';
+      }
+      if (barEl) {
+        const ratios = [
+          totalBytes / (mbCap * 1024 * 1024),
+          (qcUsageBucket.elevenLabsChars || 0) / charCap,
+          (qcUsageBucket.totalTokens || 0) / tokenCap,
+        ];
+        const maxRatio = Math.max(...ratios);
+        const pct = Math.min(100, Math.round(maxRatio * 100));
+        barEl.style.width = `${pct}%`;
+        barEl.classList.remove('bg-sky-400', 'bg-amber-400', 'bg-rose-400');
+        barEl.classList.add(pct >= 100 ? 'bg-rose-400' : pct >= 75 ? 'bg-amber-400' : 'bg-sky-400');
+      }
+    }
+
+    function recordQcUsage(delta = {}) {
+      if (qcUsageBucket.date !== getTodayDateKey()) {
+        qcUsageBucket = createFreshUsageBucket(qcUsageBucket);
+      }
+      qcUsageBucket.bytesUp += Math.max(0, Number(delta.bytesUp || 0));
+      qcUsageBucket.bytesDown += Math.max(0, Number(delta.bytesDown || 0));
+      qcUsageBucket.promptTokens += Math.max(0, Number(delta.promptTokens || 0));
+      qcUsageBucket.outputTokens += Math.max(0, Number(delta.outputTokens || 0));
+      qcUsageBucket.totalTokens += Math.max(0, Number(delta.totalTokens || 0));
+      qcUsageBucket.elevenLabsChars += Math.max(0, Number(delta.elevenLabsChars || 0));
+      qcUsageBucket.voiceTurns += Math.max(0, Number(delta.voiceTurns || 0));
+      qcUsageBucket.ttsCalls += Math.max(0, Number(delta.ttsCalls || 0));
+      qcUsageBucket.cacheHits += Math.max(0, Number(delta.cacheHits || 0));
+      persistQcUsageBucket(false);
+      renderQcUsageMeter();
+    }
+
+    function toggleQcUsagePanel() {
+      document.getElementById('qcLiveUsagePanel')?.classList.toggle('hidden');
+      renderQcUsageMeter();
+    }
+
+    function toggleQcBudgetMode(enabled) {
+      qcUsageBucket.budgetModeEnabled = Boolean(enabled);
+      persistQcUsageBucket(true);
+      renderQcUsageMeter();
+    }
+
+    function setQcBudgetPreset(preset) {
+      const key = QC_BUDGET_PRESETS[preset] ? preset : 'standard';
+      const caps = QC_BUDGET_PRESETS[key];
+      qcUsageBucket.preset = key;
+      qcUsageBucket.dailyMbCap = caps.mbCap;
+      qcUsageBucket.dailyCharCap = caps.charCap;
+      qcUsageBucket.dailyTokenCap = caps.tokenCap;
+      persistQcUsageBucket(true);
+      renderQcUsageMeter();
+    }
+
+    function resetQcDailyUsage() {
+      qcUsageBucket = createFreshUsageBucket(qcUsageBucket);
+      persistQcUsageBucket(true);
+      renderQcUsageMeter();
+    }
+
+    function updateStaticHostBanner() {
+      const banner = document.getElementById('qcStaticHostBanner');
+      const statusMsg = document.getElementById('remoteApiStatusMessage');
+      const input = document.getElementById('remoteApiUrlInput');
+      if (input && document.activeElement !== input) {
+        input.value = qcRemoteApiBaseUrl;
+      }
+      const needsServer = !qcServerHealth.reachable && (isStaticHostEnvironment() || Boolean(qcRemoteApiBaseUrl));
+      if (banner) {
+        if (qcServerHealth.checked && needsServer && !qcStaticBannerDismissed) {
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+      }
+      if (statusMsg) {
+        if (!qcServerHealth.checked) {
+          statusMsg.textContent = 'Checking voice server connection...';
+          statusMsg.className = 'text-[11px] text-slate-400';
+        } else if (qcServerHealth.reachable) {
+          const target = qcRemoteApiBaseUrl || location.origin;
+          const voiceLabel = qcServerHealth.elevenLabsConfigured
+            ? 'ElevenLabs Flash v2.5 + Gemini backup'
+            : (qcServerHealth.aiConfigured ? 'Gemini neural voice ready (add ELEVENLABS_API_KEY in Secrets for ElevenLabs)' : 'Server reached (API keys not configured)');
+          statusMsg.textContent = `Connected to ${target} • ${voiceLabel}`;
+          statusMsg.className = 'text-[11px] text-emerald-300';
+        } else {
+          statusMsg.textContent = isStaticHostEnvironment()
+            ? 'Static host detected (no live voice server here). Paste your live HTTPS QC app URL above and tap Save & Test.'
+            : 'Voice server unreachable right now. Check the URL above or refresh.';
+          statusMsg.className = 'text-[11px] text-amber-300';
+        }
+      }
+    }
+
+    function dismissStaticHostBanner() {
+      qcStaticBannerDismissed = true;
+      document.getElementById('qcStaticHostBanner')?.classList.add('hidden');
+    }
+
+    function openRemoteServerConfig() {
+      if (qcLiveOverlayOpen) closeQcLiveMode();
+      switchTab('sync');
+      setTimeout(() => {
+        const inp = document.getElementById('remoteApiUrlInput');
+        if (inp) {
+          inp.focus();
+          inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 120);
+    }
+
+    async function saveRemoteApiUrl() {
+      const inp = document.getElementById('remoteApiUrlInput');
+      const raw = (inp?.value || '').trim();
+      if (!raw) {
+        clearRemoteApiUrl();
+        return;
+      }
+      const valid = validateRemoteApiBaseUrl(raw);
+      if (!valid) {
+        const msg = document.getElementById('remoteApiStatusMessage');
+        if (msg) {
+          msg.textContent = 'Please enter a valid https:// server URL (or http://localhost for local PC testing).';
+          msg.className = 'text-[11px] text-rose-300';
+        }
+        return;
+      }
+      qcRemoteApiBaseUrl = valid;
+      qcStaticBannerDismissed = false;
+      try { localStorage.setItem(QC_REMOTE_API_STORAGE_KEY, valid); } catch {}
+      await checkQcServerHealth();
+      if (qcServerHealth.reachable) {
+        showFeedback('Voice Server Linked', `Connected to ${valid}. Neural voice is ready!`);
+      } else {
+        showFeedback('Connection Failed', `Could not reach ${valid}/api/health.`);
+      }
+    }
+
+    async function clearRemoteApiUrl() {
+      qcRemoteApiBaseUrl = '';
+      qcStaticBannerDismissed = false;
+      try { localStorage.removeItem(QC_REMOTE_API_STORAGE_KEY); } catch {}
+      const inp = document.getElementById('remoteApiUrlInput');
+      if (inp) inp.value = '';
+      await checkQcServerHealth();
+    }
+
     async function checkQcServerHealth() {
-      if (location.protocol === 'file:') {
-        qcServerHealth = { checked: true, reachable: false, aiConfigured: false };
+      if (!hasConfiguredBackend()) {
+        qcServerHealth = { checked: true, reachable: false, aiConfigured: false, elevenLabsConfigured: false, models: null };
+        updateStaticHostBanner();
+        syncQcVoiceUi();
         return qcServerHealth;
       }
       try {
-        const res = await fetch('/api/health');
+        const res = await fetchWithTimeout(getQcApiUrl('/api/health'), {}, 6000);
         if (!res.ok) throw new Error('Health check failed');
         const data = await res.json();
         qcServerHealth = {
           checked: true,
           reachable: true,
           aiConfigured: Boolean(data?.aiConfigured),
+          elevenLabsConfigured: Boolean(data?.elevenLabsConfigured),
+          models: data?.models || null,
         };
       } catch {
-        qcServerHealth = { checked: true, reachable: false, aiConfigured: false };
+        qcServerHealth = { checked: true, reachable: false, aiConfigured: false, elevenLabsConfigured: false, models: null };
       }
+      updateStaticHostBanner();
+      syncQcVoiceUi();
+      syncQcVoiceTuningUi();
       return qcServerHealth;
     }
 
@@ -2972,13 +3516,27 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         minute: '2-digit',
       });
 
-      if (location.protocol !== 'file:') {
+      if (hasConfiguredBackend()) {
+        const needsFullInboxText = (() => {
+          if (!Array.isArray(inboxItems) || !inboxItems.length) return false;
+          if (!qcUsageBucket.budgetModeEnabled) return true;
+          if (clean && /\b(inbox|article|pdf|reading|rubric|dropped|outline|summarize|summary|paper|essay|doc|document|file|attachment|discussion)\b/i.test(clean)) {
+            return true;
+          }
+          // For spoken audio clips where we don't have text yet, only attach full text if total size is tiny (<12 KB)
+          if (audioBase64) {
+            const totalChars = inboxItems.reduce((acc, i) => acc + String(i.extractedText || '').length, 0);
+            return totalChars > 0 && totalChars <= 12000;
+          }
+          return false;
+        })();
+
         const payload = {
           message: clean,
-          history,
+          history: (history || []).slice(-(qcUsageBucket.budgetModeEnabled ? 8 : 14)),
           state: { termConfig, courses, deliverables, personalGoals, studyBlocks },
           voiceMemory,
-          inboxItems,
+          inboxItems: needsFullInboxText ? inboxItems : [],
           inboxManifest: getInboxManifest(),
           whatIfTarget,
           personaId: qcLivePersonaId,
@@ -2986,25 +3544,53 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           clientTime,
           source: source || (audioBase64 ? 'voice' : 'text'),
           returnVoiceAudio: Boolean(returnVoiceAudio || source === 'voice' || audioBase64),
+          budgetMode: Boolean(qcUsageBucket.budgetModeEnabled),
+          preferEngine: qcVoiceEngine === 'gemini-live' ? 'gemini' : 'elevenlabs',
+          voiceTuning: qcVoiceTuning,
         };
         if (audioBase64) {
           payload.audioBase64 = audioBase64;
           payload.mimeType = mimeType;
         }
 
-        const res = await fetch('/api/qc/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+        const bodyStr = JSON.stringify(payload);
+        const res = await fetchWithTimeout(
+          getQcApiUrl('/api/qc/chat'),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyStr,
+          },
+          22000
+        );
+        const rawText = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch {}
+        recordQcUsage({
+          bytesUp: bodyStr.length,
+          bytesDown: rawText.length,
+          promptTokens: data?.usage?.promptTokens || 0,
+          outputTokens: data?.usage?.outputTokens || 0,
+          totalTokens: data?.usage?.totalTokens || 0,
+          elevenLabsChars: data?.elevenLabsChars || 0,
+          voiceTurns: source === 'voice' || audioBase64 ? 1 : 0,
+          ttsCalls: data?.audioBase64 && !data?.audioCached ? 1 : 0,
+          cacheHits: data?.audioCached ? 1 : 0,
         });
-        const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok) {
+          if (res.status === 404 && isStaticHostEnvironment()) {
+            throw new Error('Static GitHub link cannot run QC voice. Open your live QC app URL or configure the server URL in Sync.');
+          }
           throw new Error(data?.error || `Assistant request failed (${res.status})`);
         }
         applyServerQcActions(data.actions || []);
         return {
-          reply: data.reply,
+          noSpeech: Boolean(data.noSpeech),
+          transcript: typeof data.transcript === 'string' ? data.transcript : '',
+          reply: data.reply || '',
           audioBase64: data.audioBase64 || null,
+          audioMimeType: data.audioMimeType || 'audio/wav',
+          audioEngine: data.audioEngine || null,
           actions: data.actions || [],
           usedServer: true,
         };
@@ -3270,9 +3856,16 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       if (select && select.value !== profile.persona.id) {
         select.value = profile.persona.id;
       }
+      const engSelect = document.getElementById('qcLiveEngineSelect');
+      if (engSelect && engSelect.value !== qcVoiceEngine) {
+        engSelect.value = qcVoiceEngine;
+      }
       const badge = document.getElementById('qcLiveEngineBadge');
       if (badge) {
-        badge.textContent = `${profile.persona.accentLabel || 'Voice'} • ${profile.persona.name}`;
+        const engineTag = qcVoiceEngine === 'gemini-live'
+          ? 'Gemini Live'
+          : (qcServerHealth.elevenLabsConfigured ? 'ElevenLabs MP3' : 'Neural TTS');
+        badge.textContent = `${engineTag} • ${profile.persona.name}`;
       }
       const meta = document.getElementById('qcLiveVoiceMeta');
       if (meta) {
@@ -3402,8 +3995,8 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       return audioBuf;
     }
 
-    async function playAudioBase64Wav(base64Wav, reqId = null, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
-      if (!base64Wav) {
+    async function playAudioBase64Wav(base64Audio, reqId = null, { mimeType = 'audio/wav', onStartSpeaking, onDone, onAudioBlocked } = {}) {
+      if (!base64Audio) {
         onDone?.();
         return false;
       }
@@ -3411,7 +4004,8 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       stopActiveAudioSource();
       setMobileAudioSession('playback');
 
-      const binary = atob(base64Wav);
+      const safeMime = (mimeType === 'audio/mpeg' || mimeType === 'audio/mp3') ? 'audio/mpeg' : 'audio/wav';
+      const binary = atob(base64Audio);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
@@ -3420,10 +4014,10 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       const isStale = () => reqId !== null && reqId !== undefined && reqId !== qcSpeechReqId;
 
       // 1. Prefer the pre-unlocked reusable HTML5 <audio playsinline> element first:
-      //    On iOS Safari / Android Chrome this survives async fetch() AND bypasses the physical Silent switch!
+      //    On iOS Safari / Android Chrome this plays both MP3 & WAV after async fetch() AND respects media audio session!
       try {
         const audioEl = getSharedHtmlAudioElement();
-        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: safeMime }));
         window.__qcHtmlAudioBlobUrl = blobUrl;
         window.__qcHtmlAudio = audioEl;
         audioEl.muted = false;
@@ -3443,7 +4037,6 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           const p = audioEl.play();
           if (p && typeof p.then === 'function') {
             p.then(() => {
-              // On some browsers play() resolves right before onplaying fires
               setTimeout(() => doneResolve(!audioEl.paused && !audioEl.error), 120);
             }).catch(() => doneResolve(false));
           }
@@ -3491,7 +4084,9 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
             try {
               audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
             } catch {
-              audioBuf = decodePcm16WavManually(ctx, bytes);
+              if (safeMime === 'audio/wav') {
+                audioBuf = decodePcm16WavManually(ctx, bytes);
+              }
             }
             if (isStale()) return true;
             if (audioBuf) {
@@ -3523,29 +4118,163 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     window.__qcTtsClientCache = window.__qcTtsClientCache || new Map();
+    let qcPendingFallbackSpeech = null;
 
-    async function speakViaServerTts(text, reqId, { onStartSpeaking, onDone, onAudioBlocked }) {
-      const cacheKey = `${qcLivePersonaId}|${text}`;
-      const cached = window.__qcTtsClientCache.get(cacheKey);
-      if (cached) {
-        return playAudioBase64Wav(cached, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+    function hashSpeechKey(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
       }
-      const res = await fetch('/api/qc/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, personaId: qcLivePersonaId }),
+      return (h >>> 0).toString(36);
+    }
+
+    async function readPersistentAudioCache(cacheKey) {
+      if (typeof caches === 'undefined') return null;
+      try {
+        const cache = await caches.open(QC_BRIEFING_CACHE_NAME);
+        const url = `https://qc-cache.local/tts/${getTodayDateKey()}/${hashSpeechKey(cacheKey)}`;
+        const match = await cache.match(url);
+        if (!match) return null;
+        const mimeType = match.headers.get('Content-Type') || 'audio/mpeg';
+        const audioBase64 = await match.text();
+        return audioBase64 ? { audioBase64, mimeType } : null;
+      } catch {
+        return null;
+      }
+    }
+
+    async function writePersistentAudioCache(cacheKey, audioBase64, mimeType) {
+      if (typeof caches === 'undefined' || !audioBase64) return;
+      try {
+        const cache = await caches.open(QC_BRIEFING_CACHE_NAME);
+        const today = getTodayDateKey();
+        const url = `https://qc-cache.local/tts/${today}/${hashSpeechKey(cacheKey)}`;
+        await cache.put(url, new Response(audioBase64, { headers: { 'Content-Type': mimeType || 'audio/mpeg' } }));
+        // Prune stale entries from earlier days so mobile storage stays tiny
+        const keys = await cache.keys();
+        for (const req of keys) {
+          if (!req.url.includes(`/tts/${today}/`)) {
+            cache.delete(req).catch(() => {});
+          }
+        }
+      } catch {}
+    }
+
+    function hideVoiceFallbackBar() {
+      qcPendingFallbackSpeech = null;
+      document.getElementById('qcLiveVoiceFallbackBar')?.classList.add('hidden');
+    }
+
+    function showVoiceFallbackBar(text, reason, callbacks = {}) {
+      qcPendingFallbackSpeech = { text, callbacks };
+      const bar = document.getElementById('qcLiveVoiceFallbackBar');
+      const msgEl = document.getElementById('qcLiveVoiceFallbackMsg');
+      if (bar && msgEl && qcLiveOverlayOpen) {
+        msgEl.textContent = reason || 'Neural voice is temporarily unavailable.';
+        bar.classList.remove('hidden');
+      } else {
+        showFeedback('Neural Voice Unavailable', reason || 'Could not reach neural voice server. Tap Play Briefing to retry.', 9000);
+      }
+      callbacks.onDone?.();
+    }
+
+    function retryPendingNeuralSpeech() {
+      const pending = qcPendingFallbackSpeech;
+      if (!pending) return;
+      hideVoiceFallbackBar();
+      wakeIosWebAudioContext();
+      speakQcUtterance(pending.text, pending.callbacks || {});
+    }
+
+    function useDeviceFallbackVoice() {
+      const pending = qcPendingFallbackSpeech;
+      if (!pending) return;
+      hideVoiceFallbackBar();
+      const reqId = ++qcSpeechReqId;
+      speakWithBrowserSpeechSynthesis(pending.text, reqId, pending.callbacks || {});
+    }
+
+    async function speakViaServerTts(text, reqId, { persistCache = false, onStartSpeaking, onDone, onAudioBlocked } = {}) {
+      const preferEngine = qcVoiceEngine === 'gemini-live' ? 'gemini' : 'elevenlabs';
+      const qualityKey = qcUsageBucket.budgetModeEnabled ? '64k' : '128k';
+      const cacheKey = `${preferEngine}|${qcLivePersonaId}|${qcVoiceTuning.speed}|${qcVoiceTuning.stability}|${qcVoiceTuning.similarity}|${qualityKey}|${text}`;
+
+      const memCached = window.__qcTtsClientCache.get(cacheKey);
+      if (memCached) {
+        recordQcUsage({ cacheHits: 1 });
+        return playAudioBase64Wav(memCached.audioBase64, reqId, {
+          mimeType: memCached.mimeType,
+          onStartSpeaking,
+          onDone,
+          onAudioBlocked,
+        });
+      }
+
+      if (persistCache) {
+        const diskCached = await readPersistentAudioCache(cacheKey);
+        if (reqId !== qcSpeechReqId) return true;
+        if (diskCached) {
+          window.__qcTtsClientCache.set(cacheKey, diskCached);
+          recordQcUsage({ cacheHits: 1 });
+          return playAudioBase64Wav(diskCached.audioBase64, reqId, {
+            mimeType: diskCached.mimeType,
+            onStartSpeaking,
+            onDone,
+            onAudioBlocked,
+          });
+        }
+      }
+
+      const bodyStr = JSON.stringify({
+        text,
+        personaId: qcLivePersonaId,
+        budgetMode: Boolean(qcUsageBucket.budgetModeEnabled),
+        preferEngine,
+        voiceTuning: qcVoiceTuning,
       });
+      const res = await fetchWithTimeout(
+        getQcApiUrl('/api/qc/tts'),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyStr,
+        },
+        18000
+      );
       if (reqId !== qcSpeechReqId) return true;
-      const data = await res.json().catch(() => ({}));
+      const rawText = await res.text();
+      let data = {};
+      try { data = JSON.parse(rawText); } catch {}
+      recordQcUsage({
+        bytesUp: bodyStr.length,
+        bytesDown: rawText.length,
+        elevenLabsChars: data?.charsUsed || 0,
+        ttsCalls: data?.audioBase64 && !data?.cached ? 1 : 0,
+        cacheHits: data?.cached ? 1 : 0,
+      });
       if (!res.ok || !data?.ok || !data?.audioBase64) {
-        throw new Error(data?.error || 'TTS failed');
+        if (res.status === 404 && isStaticHostEnvironment()) {
+          throw new Error('Static GitHub link cannot run neural voice. Open your live QC app URL or link it in Sync.');
+        }
+        throw new Error(data?.error || `Neural voice failed (${res.status})`);
       }
-      window.__qcTtsClientCache.set(cacheKey, data.audioBase64);
+
+      const entry = { audioBase64: data.audioBase64, mimeType: data.mimeType || 'audio/wav' };
+      window.__qcTtsClientCache.set(cacheKey, entry);
       if (window.__qcTtsClientCache.size > 20) {
         const oldest = window.__qcTtsClientCache.keys().next().value;
         window.__qcTtsClientCache.delete(oldest);
       }
-      return playAudioBase64Wav(data.audioBase64, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+      if (persistCache) {
+        writePersistentAudioCache(cacheKey, entry.audioBase64, entry.mimeType);
+      }
+      return playAudioBase64Wav(entry.audioBase64, reqId, {
+        mimeType: entry.mimeType,
+        onStartSpeaking,
+        onDone,
+        onAudioBlocked,
+      });
     }
 
     function speakWithBrowserSpeechSynthesis(text, reqId, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
@@ -3689,10 +4418,11 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       }
     }
 
-    function speakQcUtterance(text, { onStartSpeaking, onDone, onAudioBlocked } = {}) {
+    function speakQcUtterance(text, { persistCache = false, onStartSpeaking, onDone, onAudioBlocked } = {}) {
       const reqId = ++qcSpeechReqId;
       clearSpeechTimers();
       stopActiveAudioSource();
+      hideVoiceFallbackBar();
 
       const cleanSpeech = String(text || '')
         .replace(/[“”"]/g, '')
@@ -3706,15 +4436,25 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         return;
       }
 
-      if (location.protocol !== 'file:' && (!qcServerHealth.checked || qcServerHealth.aiConfigured)) {
-        speakViaServerTts(cleanSpeech, reqId, { onStartSpeaking, onDone, onAudioBlocked }).catch(() => {
+      const canCallServerTts = hasConfiguredBackend() && (!qcServerHealth.checked || qcServerHealth.reachable || Boolean(qcRemoteApiBaseUrl));
+      if (canCallServerTts) {
+        speakViaServerTts(cleanSpeech, reqId, { persistCache, onStartSpeaking, onDone, onAudioBlocked }).catch((err) => {
           if (reqId !== qcSpeechReqId) return;
-          speakWithBrowserSpeechSynthesis(cleanSpeech, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+          // Never silently downgrade to robotic device speech — offer explicit Retry or manual Device Voice
+          showVoiceFallbackBar(cleanSpeech, err?.message || 'Neural voice is temporarily busy.', {
+            onStartSpeaking,
+            onDone,
+            onAudioBlocked,
+          });
         });
         return;
       }
 
-      speakWithBrowserSpeechSynthesis(cleanSpeech, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+      showVoiceFallbackBar(
+        cleanSpeech,
+        'No live voice server connected. Open your live QC app URL or configure the server URL in Sync.',
+        { onStartSpeaking, onDone, onAudioBlocked }
+      );
     }
 
     function toggleQuickCastAudio() {
@@ -3747,6 +4487,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       document.getElementById('quickCastPlayLabel').textContent = 'Loading...';
 
       speakQcUtterance(fullText, {
+        persistCache: true,
         onStartSpeaking: () => {
           if (qcQuickCastPlaying) {
             document.getElementById('quickCastPlayLabel').textContent = 'Stop Briefing';
@@ -3771,12 +4512,21 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       qcLiveToolStatuses.clear();
       renderQcLiveToolStatuses();
       showQcLiveError('');
+      hideVoiceFallbackBar();
       document.getElementById('qcLiveOverlay')?.classList.remove('hidden');
       syncQcVoiceUi();
+      syncQcVoiceTuningUi();
+      renderQcUsageMeter();
+      updateStaticHostBanner();
       updateStudyInboxBadges();
       updateLiveMemoryStrip();
       renderQcConversationHistory();
-      connectQcLiveWebSocket();
+
+      if (qcVoiceEngine === 'gemini-live') {
+        connectQcLiveWebSocket();
+      } else {
+        disconnectQcLiveWebSocket();
+      }
 
       const hasMedia = Boolean(navigator.mediaDevices?.getUserMedia);
       const hasSpeechRec = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -3786,8 +4536,12 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           statusEl.textContent = isIosDevice()
             ? 'Type below or tap keyboard microphone'
             : 'Voice mic unavailable here — type below';
+        } else if (qcVoiceEngine === 'gemini-live') {
+          statusEl.textContent = 'Connecting Gemini Live Audio... (tap Core Orb to speak)';
         } else {
-          statusEl.textContent = 'Connecting Live Audio... (tap Core Orb to speak)';
+          statusEl.textContent = qcServerHealth.elevenLabsConfigured
+            ? 'ElevenLabs Voice Ready — tap Core Orb to speak'
+            : 'Neural Voice Ready — tap Core Orb to speak';
         }
       }
     }
@@ -3795,6 +4549,9 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     function closeQcLiveMode() {
       const turnsToDistill = qcConversationHistory.slice();
       qcLiveOverlayOpen = false;
+      clearQcLiveResponseWatchdog();
+      clearQcLiveIdleSleepTimer();
+      hideVoiceFallbackBar();
       stopSpeechRecognitionLoop(true);
       disconnectQcLiveWebSocket();
       cancelAllSpeech();
@@ -3971,19 +4728,33 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     async function summarizeQcLiveMemoryIfNeeded(turns) {
-      if (location.protocol === 'file:' || qcLiveMemorySummarizing || !Array.isArray(turns) || turns.length < 2) return;
+      if (!hasConfiguredBackend() || qcLiveMemorySummarizing || !Array.isArray(turns) || turns.length < 2) return;
       qcLiveMemorySummarizing = true;
       try {
-        const res = await fetch('/api/qc/memory/summarize', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            turns: turns.slice(-24),
-            existingMemory: voiceMemory,
-            todayIso: new Date().toISOString().slice(0, 10),
-          }),
+        const bodyStr = JSON.stringify({
+          turns: turns.slice(-24),
+          existingMemory: voiceMemory,
+          todayIso: new Date().toISOString().slice(0, 10),
         });
-        const data = await res.json().catch(() => ({}));
+        const res = await fetchWithTimeout(
+          getQcApiUrl('/api/qc/memory/summarize'),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyStr,
+          },
+          15000
+        );
+        const rawText = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch {}
+        recordQcUsage({
+          bytesUp: bodyStr.length,
+          bytesDown: rawText.length,
+          promptTokens: data?.usage?.promptTokens || 0,
+          outputTokens: data?.usage?.outputTokens || 0,
+          totalTokens: data?.usage?.totalTokens || 0,
+        });
         if (res.ok && data?.ok && !data.skipped) {
           if (data.summary) {
             voiceMemory.summaries = [...(voiceMemory.summaries || []), data.summary].slice(-5);
@@ -4169,12 +4940,26 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         };
         inboxItems.unshift(item);
       } else {
-        const res = await fetch('/api/qc/inbox/ingest', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+        const bodyStr = JSON.stringify(payload);
+        const res = await fetchWithTimeout(
+          getQcApiUrl('/api/qc/inbox/ingest'),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyStr,
+          },
+          40000
+        );
+        const rawText = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch {}
+        recordQcUsage({
+          bytesUp: bodyStr.length,
+          bytesDown: rawText.length,
+          promptTokens: data?.usage?.promptTokens || 0,
+          outputTokens: data?.usage?.outputTokens || 0,
+          totalTokens: data?.usage?.totalTokens || 0,
         });
-        const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.ok || !data.item) {
           throw new Error(data?.error || `Ingest failed (${res.status})`);
         }
@@ -4204,18 +4989,29 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       const courseNick = item.courseCode ? getCourseMeta(item.courseCode).nickname : null;
       setStudyInboxStatus(`Drafting ${format.replace('_', ' ')} outline for "${item.title}"...`);
       try {
-        const res = await fetch('/api/qc/inbox/outline', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: `${item.title} — Outline`,
-            format,
-            sourceText: item.extractedText || item.summary || '',
-            sourceTitle: item.title,
-            courseNickname: courseNick,
-          }),
+        const bodyStr = JSON.stringify({
+          title: `${item.title} — Outline`,
+          format,
+          sourceText: item.extractedText || item.summary || '',
+          sourceTitle: item.title,
+          courseNickname: courseNick,
         });
-        const data = await res.json().catch(() => ({}));
+        const res = await fetchWithTimeout(
+          getQcApiUrl('/api/qc/inbox/outline'),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyStr,
+          },
+          45000
+        );
+        const rawText = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch {}
+        recordQcUsage({
+          bytesUp: bodyStr.length,
+          bytesDown: rawText.length,
+        });
         if (!res.ok || !data?.ok || !data.outline) {
           throw new Error(data?.error || 'Could not generate outline.');
         }
@@ -4580,14 +5376,105 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       } catch {}
     }
 
+    let qcLiveResponseWatchdog = null;
+    let qcLiveIdleSleepTimer = null;
+    let liveInputPausedForReply = false;
+    let livePendingBytesUp = 0;
+    let liveLastBytesFlushAt = 0;
+
+    function clearQcLiveResponseWatchdog() {
+      if (qcLiveResponseWatchdog) {
+        clearTimeout(qcLiveResponseWatchdog);
+        qcLiveResponseWatchdog = null;
+      }
+    }
+
+    function armQcLiveResponseWatchdog(timeoutMs = 10000) {
+      clearQcLiveResponseWatchdog();
+      qcLiveResponseWatchdog = setTimeout(() => {
+        qcLiveResponseWatchdog = null;
+        if (!qcLiveOverlayOpen) return;
+        const isPlaying = liveOutputAudioCtx && liveNextChunkStartTime > liveOutputAudioCtx.currentTime + 0.05;
+        if (isPlaying) return;
+        liveInputPausedForReply = false;
+        stopSpeechRecognitionLoop(true);
+        setQcLiveOrbState('idle');
+        showQcLiveError('QC took too long to reply (timed out after 10s). Tap the Core Orb to retry, or switch to ElevenLabs Standardized mode.');
+        const st = document.getElementById('qcLiveStatusText');
+        if (st) st.textContent = 'Timed out — tap Core Orb to retry';
+      }, timeoutMs);
+    }
+
+    function clearQcLiveIdleSleepTimer() {
+      if (qcLiveIdleSleepTimer) {
+        clearTimeout(qcLiveIdleSleepTimer);
+        qcLiveIdleSleepTimer = null;
+      }
+    }
+
+    function armQcLiveIdleSleepTimer() {
+      clearQcLiveIdleSleepTimer();
+      if (!qcUsageBucket.budgetModeEnabled) return;
+      qcLiveIdleSleepTimer = setTimeout(() => {
+        qcLiveIdleSleepTimer = null;
+        if (qcLiveListening) return;
+        const isPlaying = liveOutputAudioCtx && liveNextChunkStartTime > liveOutputAudioCtx.currentTime + 0.05;
+        if (isPlaying) return;
+        if (qcLiveWs && qcLiveWs.readyState === WebSocket.OPEN) {
+          disconnectQcLiveWebSocket();
+          if (qcLiveOverlayOpen) {
+            const st = document.getElementById('qcLiveStatusText');
+            if (st) st.textContent = 'Live paused to save data — tap Core Orb to reconnect';
+          }
+        }
+      }, 90000);
+    }
+
+    function flushLiveUploadedBytes(force = false) {
+      const now = Date.now();
+      if (livePendingBytesUp <= 0) return;
+      if (!force && now - liveLastBytesFlushAt < 1200) return;
+      const amount = livePendingBytesUp;
+      livePendingBytesUp = 0;
+      liveLastBytesFlushAt = now;
+      recordQcUsage({ bytesUp: amount });
+    }
+
+    function findLocalInboxItemForServer(itemId, query) {
+      const list = Array.isArray(inboxItems) ? inboxItems : [];
+      if (!list.length) return null;
+      if (itemId) {
+        const exact = list.find((i) => String(i.id) === String(itemId));
+        if (exact) return exact;
+      }
+      if (query) {
+        const tokens = String(query).toLowerCase().split(/\s+/).filter((t) => t.length > 2);
+        let best = null;
+        let bestScore = 0;
+        for (const item of list) {
+          const hay = `${item.title || ''} ${item.courseCode || ''} ${item.summary || ''}`.toLowerCase();
+          let score = 0;
+          for (const tok of tokens) {
+            if (hay.includes(tok)) score++;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            best = item;
+          }
+        }
+        if (best) return best;
+      }
+      return list[0];
+    }
+
     function connectQcLiveWebSocket() {
-      if (location.protocol === 'file:') return;
+      if (!hasConfiguredBackend()) return;
+      if (qcVoiceEngine !== 'gemini-live') return;
       if (qcLiveWs && (qcLiveWs.readyState === WebSocket.OPEN || qcLiveWs.readyState === WebSocket.CONNECTING)) {
         return;
       }
       try {
-        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${location.host}/live`;
+        const wsUrl = getQcWsUrl('/live');
         const ws = new WebSocket(wsUrl);
         qcLiveWs = ws;
         qcLiveWsConnecting = true;
@@ -4608,17 +5495,20 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
             hour: '2-digit',
             minute: '2-digit',
           });
-          ws.send(JSON.stringify({
+          // Send lightweight manifest only — server requests full document text on demand!
+          const initPayload = JSON.stringify({
             type: 'init',
             personaId: qcLivePersonaId,
             state: { termConfig, courses, deliverables, personalGoals, studyBlocks },
             voiceMemory,
-            inboxItems,
+            inboxItems: [],
             inboxManifest: getInboxManifest(),
             whatIfTarget,
             todayIso,
             clientTime,
-          }));
+          });
+          ws.send(initPayload);
+          recordQcUsage({ bytesUp: initPayload.length });
         };
 
         ws.onmessage = (event) => {
@@ -4628,19 +5518,47 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
             if (msg.type === 'ready') {
               qcLiveWsReady = true;
               qcLiveWsConnecting = false;
+              armQcLiveIdleSleepTimer();
               if (qcLiveOverlayOpen) {
                 const statusEl = document.getElementById('qcLiveStatusText');
                 if (statusEl && (statusEl.textContent.includes('Connecting') || statusEl.textContent.includes('tap Core Orb'))) {
                   statusEl.textContent = 'Gemini Live Audio Ready — tap Core Orb to speak';
                 }
               }
+            } else if (msg.type === 'usage' && msg.usage) {
+              recordQcUsage(msg.usage);
+            } else if (msg.type === 'request_inbox_text' && msg.requestId) {
+              const matched = findLocalInboxItemForServer(msg.itemId, msg.query);
+              const respPayload = JSON.stringify({
+                type: 'inbox_text_response',
+                requestId: msg.requestId,
+                itemId: matched?.id || msg.itemId || null,
+                title: matched?.title || '',
+                courseCode: matched?.courseCode || null,
+                fileType: matched?.fileType || 'text',
+                summary: matched?.summary || '',
+                text: matched?.extractedText || matched?.summary || '',
+              });
+              try {
+                ws.send(respPayload);
+                recordQcUsage({ bytesUp: respPayload.length });
+              } catch {}
             } else if (msg.type === 'audio') {
+              clearQcLiveResponseWatchdog();
+              clearQcLiveIdleSleepTimer();
               if (msg.audio) {
+                recordQcUsage({ bytesDown: Math.floor(msg.audio.length * 0.75) });
                 playIncomingLiveAudioChunk(msg.audio);
               }
             } else if (msg.type === 'interrupted') {
+              clearQcLiveResponseWatchdog();
+              liveInputPausedForReply = false;
               cancelLiveAudioPlayback();
             } else if (msg.type === 'tool_status') {
+              clearQcLiveResponseWatchdog();
+              if (msg.state === 'running') {
+                armQcLiveResponseWatchdog(25000);
+              }
               handleQcLiveToolStatus(msg);
             } else if (msg.type === 'interaction_status') {
               qcLiveInteractionStatus = msg.status || 'IDLE';
@@ -4648,8 +5566,11 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
                 const isPlaying = liveOutputAudioCtx && liveNextChunkStartTime > liveOutputAudioCtx.currentTime + 0.05;
                 if (!isPlaying) setQcLiveOrbState('thinking');
               } else if (qcLiveInteractionStatus === 'IDLE') {
+                clearQcLiveResponseWatchdog();
+                liveInputPausedForReply = false;
                 const isPlaying = liveOutputAudioCtx && liveNextChunkStartTime > liveOutputAudioCtx.currentTime + 0.05;
                 if (!isPlaying) setQcLiveOrbState(qcLiveListening ? 'listening' : 'idle');
+                armQcLiveIdleSleepTimer();
               }
             } else if (msg.type === 'user_transcript') {
               if (msg.text) {
@@ -4657,6 +5578,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
                 if (tr) tr.textContent = `You: “${msg.text}”`;
               }
             } else if (msg.type === 'assistant_text') {
+              clearQcLiveResponseWatchdog();
               if (msg.text) {
                 const rep = document.getElementById('qcLiveAssistantReply');
                 if (rep) {
@@ -4674,18 +5596,28 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
                 showFeedback('QC Live Updated', 'Dashboard updated from voice command.', 6000);
               }
             } else if (msg.type === 'turn_complete') {
+              clearQcLiveResponseWatchdog();
+              flushLiveUploadedBytes(true);
+              liveInputPausedForReply = false;
+              liveHasSpokenThisTurn = false;
               liveAssistantTurnReset = true;
+              recordQcUsage({ voiceTurns: 1 });
               const userText = document.getElementById('qcLiveUserTranscript')?.textContent?.replace(/^You:\s*[“”"]?/, '')?.replace(/[“”"]?$/, '') || '';
               const modelText = document.getElementById('qcLiveAssistantReply')?.textContent || '';
               if (userText && modelText) {
                 appendQcHistory('user', userText);
                 appendQcHistory('model', modelText);
               }
-              if (!qcLiveHandsFree) {
+              if (!qcLiveHandsFree || qcUsageBucket.budgetModeEnabled) {
                 stopLivePcmCapture();
                 qcLiveListening = false;
+                const st = document.getElementById('qcLiveStatusText');
+                if (st) st.textContent = 'Tap Core Orb to Speak or Type Below';
               }
+              armQcLiveIdleSleepTimer();
             } else if (msg.type === 'error') {
+              clearQcLiveResponseWatchdog();
+              liveInputPausedForReply = false;
               qcLiveWsReady = false;
               qcLiveWsConnecting = false;
               console.warn('Live WebSocket warning:', msg.error);
@@ -4709,6 +5641,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
         ws.onerror = () => {
           if (ws !== qcLiveWs) return;
+          clearQcLiveResponseWatchdog();
           qcLiveWsReady = false;
           qcLiveWsConnecting = false;
           if (qcLiveOverlayOpen) {
@@ -4721,6 +5654,9 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
         ws.onclose = () => {
           if (ws !== qcLiveWs) return;
+          clearQcLiveResponseWatchdog();
+          clearQcLiveIdleSleepTimer();
+          liveInputPausedForReply = false;
           qcLiveWsReady = false;
           qcLiveWsConnecting = false;
           qcLiveWs = null;
@@ -4733,6 +5669,10 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     function disconnectQcLiveWebSocket() {
+      clearQcLiveResponseWatchdog();
+      clearQcLiveIdleSleepTimer();
+      flushLiveUploadedBytes(true);
+      liveInputPausedForReply = false;
       stopLivePcmCapture();
       cancelLiveAudioPlayback();
       const ws = qcLiveWs;
@@ -4867,21 +5807,35 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           }
         } else if (speechDetected) {
           const silentMs = now - lastVoiceAt;
-          if (silentMs >= 750) {
+          if (silentMs >= 800) {
             speechDetected = false;
             speechFrames = 0;
+            // Immediately signal end-of-speech so Gemini Live never hangs waiting on room noise!
+            if (qcLiveWs && qcLiveWs.readyState === WebSocket.OPEN && qcLiveWsReady) {
+              try { qcLiveWs.send(JSON.stringify({ type: 'audio_end' })); } catch {}
+            }
+            if (qcUsageBucket.budgetModeEnabled || !qcLiveHandsFree) {
+              liveInputPausedForReply = true;
+            }
+            flushLiveUploadedBytes(true);
             setQcLiveOrbState('thinking');
             const st = document.getElementById('qcLiveStatusText');
             if (st) st.textContent = 'QC is replying...';
+            armQcLiveResponseWatchdog(10000);
           }
         }
+
+        if (liveInputPausedForReply) return;
 
         const pcm16k = downsampleAudioBuffer(channelData, inputSampleRate, 16000);
         const int16Buffer = floatTo16BitPcmBuffer(pcm16k);
         const base64Audio = arrayBufferToBase64String(int16Buffer);
 
         if (qcLiveWs && qcLiveWs.readyState === WebSocket.OPEN && qcLiveWsReady) {
-          qcLiveWs.send(JSON.stringify({ type: 'audio', data: base64Audio }));
+          const frameStr = JSON.stringify({ type: 'audio', data: base64Audio });
+          qcLiveWs.send(frameStr);
+          livePendingBytesUp += frameStr.length;
+          flushLiveUploadedBytes(false);
         }
       };
 
@@ -4987,6 +5941,10 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
     function toggleQcLiveListening() {
       const unlockedCtx = wakeIosWebAudioContext({ forRecording: true });
+      clearQcLiveResponseWatchdog();
+      clearQcLiveIdleSleepTimer();
+      hideVoiceFallbackBar();
+      liveInputPausedForReply = false;
       if (liveActiveSources.length > 0 || window.__qcActiveAudioSource || window.__qcHtmlAudio || ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending))) {
         cancelLiveAudioPlayback();
         cancelAllSpeech();
@@ -5001,6 +5959,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           setQcLiveOrbState('thinking');
           const st = document.getElementById('qcLiveStatusText');
           if (st) st.textContent = 'QC is replying...';
+          armQcLiveResponseWatchdog(10000);
           return;
         }
         // If recording via MediaRecorder fallback, stop without cancelling so it submits the clip!
@@ -5165,10 +6124,10 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
                 document.getElementById('qcLiveStatusText').textContent = 'Hearing you... pause when finished or tap orb';
               }
             }
-            // Tightened silence threshold: 750ms
+            // Tightened silence threshold: 800ms
             const silentMs = now - lastVoiceAt;
             const totalMs = now - startedAt;
-            if ((speechDetected && silentMs >= 750) || (!speechDetected && totalMs >= 8000) || totalMs >= 24000) {
+            if ((speechDetected && silentMs >= 800) || (!speechDetected && totalMs >= 8000) || totalMs >= 24000) {
               try {
                 if (recorder.state === 'recording') recorder.stop();
               } catch {}
@@ -5199,6 +6158,12 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         const blob = new Blob(qcLiveAudioChunks, { type: mime });
         qcLiveAudioChunks = [];
 
+        if (!speechDetected && blob.size < 45000 && Date.now() - startedAt >= 7500) {
+          setQcLiveOrbState('idle');
+          document.getElementById('qcLiveStatusText').textContent = 'No speech heard — tap Core Orb to speak';
+          return;
+        }
+
         if (blob.size < 800) {
           setQcLiveOrbState('idle');
           document.getElementById('qcLiveStatusText').textContent = 'No speech heard — tap Core Orb to speak';
@@ -5212,7 +6177,6 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           const audioBase64 = await blobToBase64(blob);
           if (sessionId !== qcLiveListenSessionId || !qcLiveOverlayOpen) return;
 
-          // Single-pass multimodal call with pipelined TTS:
           const result = await askQcAssistant({
             audioBase64,
             mimeType: mime,
@@ -5222,8 +6186,19 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           });
 
           if (!qcLiveOverlayOpen) return;
+          if (result.noSpeech || (!result.reply && !result.actions?.length)) {
+            setQcLiveOrbState('idle');
+            document.getElementById('qcLiveStatusText').textContent = 'Did not catch that — tap Core Orb and try again';
+            return;
+          }
+
+          const heardText = result.transcript || 'Spoken query';
+          const trEl = document.getElementById('qcLiveUserTranscript');
+          if (trEl && result.transcript) {
+            trEl.textContent = `You: “${result.transcript}”`;
+          }
           const reply = result.reply;
-          appendQcHistory('user', 'Spoken query');
+          appendQcHistory('user', heardText);
           appendQcHistory('model', reply);
           document.getElementById('qcLiveAssistantReply').textContent = reply;
 
@@ -5233,6 +6208,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
           if (result.audioBase64) {
             playAudioBase64Wav(result.audioBase64, null, {
+              mimeType: result.audioMimeType || 'audio/wav',
               onStartSpeaking: () => {
                 setQcLiveOrbState('speaking');
                 document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
@@ -5240,7 +6216,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
               onDone: () => {
                 setQcLiveOrbState('idle');
                 document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to Speak or Type Below';
-                if (qcLiveHandsFree && qcLiveOverlayOpen) {
+                if (qcLiveHandsFree && qcLiveOverlayOpen && !isIosDevice()) {
                   setTimeout(() => {
                     if (qcLiveOverlayOpen && !qcLiveListening && !qcLiveTurnBusy) startSpeechRecognitionLoop();
                   }, 400);
@@ -5248,7 +6224,16 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
               },
             });
           } else {
-            speakQcUtterance(reply);
+            speakQcUtterance(reply, {
+              onStartSpeaking: () => {
+                setQcLiveOrbState('speaking');
+                document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
+              },
+              onDone: () => {
+                setQcLiveOrbState('idle');
+                document.getElementById('qcLiveStatusText').textContent = 'Tap Core Orb to Speak or Type Below';
+              },
+            });
           }
         } catch (err) {
           setQcLiveOrbState('idle');
@@ -5272,29 +6257,36 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       cancelLiveAudioPlayback();
       cancelAllSpeech();
       showQcLiveError('');
+      hideVoiceFallbackBar();
+      liveInputPausedForReply = false;
       stopSpeechRecognitionLoop(true);
 
-      // Ensure WebSocket is connecting if we're online and it dropped
-      if (location.protocol !== 'file:' && !qcLiveWs && !qcLiveWsConnecting) {
-        connectQcLiveWebSocket();
-      }
-
-      // 1. Prefer Gemini Multimodal Live API via WebSocket (/live) for sub-second streaming
-      if (qcLiveWs && (qcLiveWsReady || qcLiveWsConnecting)) {
-        startLivePcmCapture(prewarmedCtx);
-        return;
-      }
-
-      // 2. Second preference: Single-pass MediaRecorder multimodal REST fallback
       const canUseMediaRecorder = Boolean(
-        location.protocol !== 'file:' &&
-        (!qcServerHealth.checked || qcServerHealth.aiConfigured) &&
+        hasConfiguredBackend() &&
+        (!qcServerHealth.checked || qcServerHealth.reachable || Boolean(qcRemoteApiBaseUrl)) &&
         navigator.mediaDevices?.getUserMedia &&
         typeof MediaRecorder !== 'undefined'
       );
-      if (canUseMediaRecorder) {
-        startMediaRecorderVoiceCapture();
-        return;
+
+      // Mode A (Default): ElevenLabs Standardized — single-pass audio -> gemini-3.1-flash-lite -> ElevenLabs MP3
+      if (qcVoiceEngine !== 'gemini-live') {
+        if (canUseMediaRecorder) {
+          startMediaRecorderVoiceCapture();
+          return;
+        }
+      } else {
+        // Mode B: Gemini Live Ultra-Fast WebSocket (/live)
+        if (hasConfiguredBackend() && !qcLiveWs && !qcLiveWsConnecting) {
+          connectQcLiveWebSocket();
+        }
+        if (qcLiveWs && (qcLiveWsReady || qcLiveWsConnecting)) {
+          startLivePcmCapture(prewarmedCtx);
+          return;
+        }
+        if (canUseMediaRecorder) {
+          startMediaRecorderVoiceCapture();
+          return;
+        }
       }
 
       // 3. Fallback to turn-locked Web SpeechRecognition
@@ -5474,15 +6466,17 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
       let reply = '';
       let audioBase64 = null;
+      let audioMimeType = 'audio/wav';
       try {
         const result = await askQcAssistant({
           message: clean,
           history: qcConversationHistory,
           source: fromVoice ? 'voice' : 'text',
-          returnVoiceAudio: fromVoice,
+          returnVoiceAudio: true,
         });
         reply = result.reply;
         audioBase64 = result.audioBase64 || null;
+        audioMimeType = result.audioMimeType || 'audio/wav';
         if (result.actions?.length) {
           showFeedback('QC Live Updated', reply, 10000);
         }
@@ -5536,6 +6530,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
 
         if (audioBase64) {
           playAudioBase64Wav(audioBase64, null, {
+            mimeType: audioMimeType,
             onStartSpeaking: () => {
               setQcLiveOrbState('speaking');
               document.getElementById('qcLiveStatusText').textContent = 'Speaking... (tap orb to interrupt)';
@@ -5809,6 +6804,13 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         html = html.replace(
           /const DEFAULT_APPS_SCRIPT_URL = '[^']*';/,
           `const DEFAULT_APPS_SCRIPT_URL = '${appsScriptUrl.replace(/'/g, "\\'")}';`
+        );
+      }
+      const bakedRemoteUrl = qcRemoteApiBaseUrl || (!isStaticHostEnvironment() && location.protocol === 'https:' ? location.origin : '');
+      if (bakedRemoteUrl) {
+        html = html.replace(
+          /const DEFAULT_REMOTE_API_URL = '[^']*';/,
+          `const DEFAULT_REMOTE_API_URL = '${bakedRemoteUrl.replace(/'/g, "\\'")}';`
         );
       }
 
