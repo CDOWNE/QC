@@ -259,6 +259,10 @@
     </div>
 
     <div class="p-3 border-t border-slate-800/80 space-y-1">
+      <button type="button" onclick="openStudyInboxModal()" class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-[#131B2B] transition">
+        <span>Study Inbox</span>
+        <span id="sidebarInboxCountBadge" class="px-1.5 py-0.5 rounded bg-[#131B2B] border border-slate-700/80 text-[10px] font-mono text-sky-300">0</span>
+      </button>
       <button type="button" onclick="switchTab('sync')" class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100 hover:bg-[#131B2B] transition">
         <span>Sheets &amp; Cal Bridge</span>
         <span class="text-sky-400">→</span>
@@ -332,6 +336,14 @@
                 </div>
               </div>
             </div>
+
+            <button type="button" onclick="openStudyInboxModal()" title="Drop readings, PDFs, or rubrics for QC" class="touch-manipulation min-h-[38px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#0E1420] hover:bg-[#131B2B] border border-slate-700/80 text-[11px] sm:text-xs font-medium text-slate-200 transition whitespace-nowrap shrink-0">
+              <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path>
+              </svg>
+              <span class="hidden sm:inline">Inbox</span>
+              <span id="studyInboxCountBadge" class="hidden px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-300 text-[10px] font-mono font-bold">0</span>
+            </button>
 
             <button type="button" onclick="openQcLiveMode()" title="Launch Immersive QC Live Voice Assistant" class="touch-manipulation min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-xs font-bold text-slate-950 transition whitespace-nowrap shrink-0">
               <svg class="w-3.5 h-3.5 text-slate-950 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -845,6 +857,10 @@
         <span id="qcLiveEngineBadge" class="px-2 py-0.5 rounded bg-[#0E1420] border border-sky-400/30 text-[11px] font-mono text-sky-200">Local Voice • Scarlett</span>
       </div>
       <div class="flex items-center gap-2">
+        <button type="button" onclick="openStudyInboxModal()" class="touch-manipulation min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E1420] hover:bg-[#131B2B] border border-sky-400/30 text-xs font-medium text-sky-200 transition whitespace-nowrap">
+          <span>Study Inbox</span>
+          <span id="liveInboxCountBadge" class="px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-300 text-[10px] font-mono font-bold">0</span>
+        </button>
         <button type="button" onclick="resetQcLiveConversation()" class="touch-manipulation min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0E1420] hover:bg-[#131B2B] border border-slate-700/80 text-xs font-medium text-slate-300 transition whitespace-nowrap">
           Reset Context
         </button>
@@ -875,6 +891,24 @@
         </div>
       </div>
       <p id="qcLiveVoiceMeta" class="text-[11px] text-slate-400 text-center">British • Smooth, poised &amp; effortlessly composed</p>
+
+      <!-- Rolling Memory & Active Focus Strip -->
+      <div class="w-full max-w-xl mt-1 rounded-xl bg-[#0E1420]/90 border border-slate-800/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
+          <span id="qcLiveMemorySummaryText" class="text-slate-300 truncate">Memory ready · 0 prior sessions</span>
+        </div>
+        <button type="button" onclick="toggleQcMemoryInspector()" class="touch-manipulation px-2 py-1 rounded-md bg-[#131B2B] hover:bg-[#192338] border border-slate-700/80 text-[10px] font-semibold uppercase tracking-wider text-sky-300 transition whitespace-nowrap">
+          Memory
+        </button>
+      </div>
+      <div id="qcLiveMemoryInspector" class="hidden w-full max-w-xl rounded-xl bg-[#0B101B] border border-sky-400/25 p-3 text-left space-y-2 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-mono font-semibold uppercase tracking-widest text-sky-400">Cross-Device Rolling Memory</span>
+          <button type="button" onclick="clearQcVoiceMemory()" class="touch-manipulation px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[10px] font-semibold text-rose-300 transition">Clear All</button>
+        </div>
+        <div id="qcLiveMemoryInspectorBody" class="space-y-2 max-h-40 overflow-y-auto text-[11px] text-slate-300"></div>
+      </div>
     </div>
 
     <div class="flex flex-col items-center text-center space-y-4 my-auto py-4 max-w-xl w-full">
@@ -891,6 +925,9 @@
         <p id="qcLiveStatusText" class="text-xs font-mono font-semibold uppercase tracking-wider text-sky-300">Tap Core Orb to Speak or Type Below</p>
         <p id="qcLiveUserTranscript" class="text-xs text-slate-400 min-h-[1.1rem]"></p>
       </div>
+
+      <!-- Inline Async Working Task Card -->
+      <div id="qcLiveToolStatusList" class="hidden w-full flex flex-wrap items-center justify-center gap-2"></div>
 
       <div id="qcLiveErrorBanner" class="hidden w-full rounded-xl bg-rose-500/15 border border-rose-500/35 px-3.5 py-2.5 text-left text-xs text-rose-200"></div>
 
@@ -961,7 +998,7 @@
   </div>
 
   <div id="editDeliverableModal" class="hidden fixed inset-0 z-50 bg-[#080C14]/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-md qc-panel rounded-2xl border-slate-700/80 p-6 space-y-4 text-slate-100 shadow-2xl">
+    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto qc-panel rounded-2xl border-slate-700/80 p-6 space-y-4 text-slate-100 shadow-2xl">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-semibold">Edit Deliverable</h3>
         <button type="button" onclick="closeModal('editDeliverableModal')" class="touch-manipulation min-h-[36px] px-2.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#131B2B] text-xs font-medium">Close</button>
@@ -971,7 +1008,7 @@
         <div>
           <label for="editDelivCourse" class="block text-xs font-medium text-slate-300 mb-1">Course</label>
           <select id="editDelivCourse" class="qc-input w-full min-h-[40px] px-3 py-2 rounded-lg text-xs">
-            <option value="MATS2000">MATS2000 (Math)</option>
+            <option value="MATS2000">MATS2000 (Business Math)</option>
             <option value="ACTG1000">ACTG1000 (Accounting)</option>
             <option value="HUMA1012">HUMA1012 (Humanities)</option>
             <option value="MNGM1001">MNGM1001 (Management)</option>
@@ -1011,6 +1048,23 @@
           <div>
             <label for="editDelivGrade" class="block text-xs font-medium text-slate-300 mb-1">Grade % (optional)</label>
             <input id="editDelivGrade" type="number" step="0.1" min="0" max="110" placeholder="—" class="qc-input w-full min-h-[40px] px-3 py-2 rounded-lg text-xs tabular-nums">
+          </div>
+        </div>
+        <div class="pt-1 border-t border-slate-800/80 space-y-2.5">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="editDelivDraftUrl" class="text-xs font-medium text-slate-300">Draft / Google Doc URL</label>
+              <a id="editDelivDraftUrlLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-[11px] font-semibold text-sky-400 hover:text-sky-300">Open Doc ↗</a>
+            </div>
+            <input id="editDelivDraftUrl" type="url" placeholder="https://docs.google.com/document/d/..." oninput="syncEditDraftLinkPreview()" class="qc-input w-full min-h-[40px] px-3 py-2 rounded-lg text-xs font-mono">
+          </div>
+          <div>
+            <label for="editDelivDraftNotes" class="block text-xs font-medium text-slate-300 mb-1">Working Notes, Thesis &amp; Next Step <span class="text-slate-500">(QC reads this aloud when coaching)</span></label>
+            <textarea id="editDelivDraftNotes" rows="3" placeholder="e.g., 6–7 page APA paper on WWII automotive manufacturing. Intro done; next step is Ford Willow Run section." class="qc-input w-full px-3 py-2 rounded-lg text-xs leading-relaxed"></textarea>
+          </div>
+          <div id="editDelivOutlineRow" class="hidden flex items-center justify-between gap-2 rounded-lg bg-[#080C14]/80 border border-sky-400/25 px-3 py-2">
+            <span class="text-[11px] text-sky-200 font-medium">Attached AI outline available</span>
+            <button type="button" onclick="openDeliverableAttachedOutline()" class="touch-manipulation px-2.5 py-1 rounded-md bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-[11px] font-semibold text-sky-300 transition whitespace-nowrap">View Outline</button>
           </div>
         </div>
         <div class="flex items-center justify-between gap-2 pt-2">
@@ -1063,6 +1117,98 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     </div>
   </div>
 
+  <!-- STUDY INBOX MODAL (DRAG-AND-DROP READINGS, PDFS & RUBRICS) -->
+  <div id="studyInboxModal" class="hidden fixed inset-0 z-[55] bg-[#080C14]/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto qc-panel rounded-2xl border-slate-700/80 p-5 sm:p-6 space-y-4 text-slate-100 shadow-2xl">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h3 class="text-base font-semibold text-slate-100">Study Inbox</h3>
+          <p class="text-xs text-slate-400">Drop PDFs, TXT/MD readings, or paste rubrics. QC summarizes them for instant voice prep &amp; outlines.</p>
+        </div>
+        <button type="button" onclick="closeModal('studyInboxModal')" class="touch-manipulation min-h-[36px] px-3 rounded-lg text-slate-400 hover:text-white hover:bg-[#131B2B] text-xs font-medium shrink-0">Close</button>
+      </div>
+
+      <!-- Course Tag & Dropzone -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label for="inboxCourseSelect" class="block text-[11px] font-medium text-slate-300 mb-1">Course Tag (optional)</label>
+          <select id="inboxCourseSelect" class="qc-input w-full min-h-[38px] px-3 py-1.5 rounded-lg text-xs">
+            <option value="">General / Unassigned</option>
+            <option value="MATS2000">Business Math</option>
+            <option value="ACTG1000">Accounting</option>
+            <option value="HUMA1012">Humanities</option>
+            <option value="MNGM1001">Management</option>
+            <option value="INTS1002">Multidisciplinary</option>
+          </select>
+        </div>
+        <div>
+          <label for="inboxTitleInput" class="block text-[11px] font-medium text-slate-300 mb-1">Document Title (auto-filled on drop)</label>
+          <input id="inboxTitleInput" type="text" placeholder="e.g., Week 12 Ethics Reading" class="qc-input w-full min-h-[38px] px-3 py-1.5 rounded-lg text-xs">
+        </div>
+      </div>
+
+      <div id="studyInboxDropzone"
+           ondragover="handleInboxDragOver(event)"
+           ondragleave="handleInboxDragLeave(event)"
+           ondrop="handleInboxDrop(event)"
+           onclick="document.getElementById('studyInboxFileInput').click()"
+           class="cursor-pointer rounded-xl border-2 border-dashed border-slate-700 hover:border-sky-400/60 bg-[#080C14]/70 p-5 text-center space-y-1.5 transition">
+        <input id="studyInboxFileInput" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.png,.jpg,.jpeg" class="hidden" onchange="handleInboxFileSelect(event)">
+        <p class="text-xs font-semibold text-sky-300">Drag &amp; drop a PDF, TXT, or Markdown file here — or click to browse</p>
+        <p class="text-[11px] text-slate-500">Up to 12 MB · Summaries sync via Google Sheets; full text stays cached locally</p>
+      </div>
+
+      <!-- Paste Text Option -->
+      <details class="rounded-xl bg-[#080C14]/60 border border-slate-800/90 p-3">
+        <summary class="text-xs font-medium text-slate-300 cursor-pointer select-none">Or paste article / discussion prompt text directly</summary>
+        <div class="mt-3 space-y-2">
+          <textarea id="inboxPasteTextarea" rows="4" placeholder="Paste the reading excerpt, discussion prompt, or assignment rubric here..." class="qc-input w-full p-2.5 rounded-lg text-xs leading-relaxed"></textarea>
+          <button type="button" onclick="handleInboxPasteIngest()" class="touch-manipulation min-h-[38px] px-4 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs transition">Ingest Pasted Text</button>
+        </div>
+      </details>
+
+      <div id="studyInboxStatusBanner" class="hidden rounded-lg bg-sky-400/10 border border-sky-400/30 px-3 py-2 text-xs text-sky-200"></div>
+
+      <!-- Ingested Items List -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-mono font-semibold uppercase tracking-widest text-slate-400">Dropped Items</span>
+          <span id="studyInboxModalCount" class="text-[11px] font-mono text-slate-500">0 items</span>
+        </div>
+        <div id="studyInboxList" class="space-y-2.5 max-h-72 overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OUTLINE DRAWER MODAL (STRUCTURED WRITING OUTLINES) -->
+  <div id="outlineDrawerModal" class="hidden fixed inset-0 z-[60] bg-[#080C14]/88 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[90vh] flex flex-col qc-panel rounded-2xl border-sky-400/30 p-5 sm:p-6 gap-4 text-slate-100 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="outlineDrawerFormatBadge" class="px-2 py-0.5 rounded bg-sky-400/15 border border-sky-400/30 text-[10px] font-mono font-semibold uppercase tracking-wider text-sky-300">Outline</span>
+            <span id="outlineDrawerCourseLabel" class="text-[11px] font-medium text-slate-400"></span>
+          </div>
+          <h3 id="outlineDrawerTitle" class="text-base font-semibold text-slate-100 mt-1 truncate">Generated Outline</h3>
+        </div>
+        <button type="button" onclick="closeModal('outlineDrawerModal')" class="touch-manipulation min-h-[36px] px-3 rounded-lg text-slate-400 hover:text-white hover:bg-[#131B2B] text-xs font-medium shrink-0">Close</button>
+      </div>
+
+      <div id="outlineDrawerBody" class="flex-1 overflow-y-auto rounded-xl bg-[#080C14] border border-slate-800 p-4 text-xs sm:text-[13px] text-slate-200 leading-relaxed whitespace-pre-wrap font-sans"></div>
+
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 border-t border-slate-800/80">
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="copyActiveOutline(true)" class="touch-manipulation min-h-[38px] px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs transition whitespace-nowrap">Copy Markdown</button>
+          <button type="button" onclick="copyActiveOutline(false)" class="touch-manipulation min-h-[38px] px-3 py-1.5 rounded-lg bg-[#131B2B] hover:bg-[#192338] border border-slate-700 text-slate-200 font-semibold text-xs transition whitespace-nowrap">Copy Plain Text</button>
+        </div>
+        <div class="flex items-center gap-2 min-w-0">
+          <select id="outlineAttachDeliverableSelect" aria-label="Attach outline to deliverable" class="qc-input min-h-[38px] max-w-[210px] px-2.5 py-1.5 rounded-lg text-xs truncate"></select>
+          <button type="button" onclick="attachActiveOutlineToDeliverable()" class="touch-manipulation min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-semibold text-xs transition whitespace-nowrap">Attach</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ======================================================================= -->
   <!-- APPLICATION LOGIC (YOUR REAL FALL 2026 DATA & ENGINE)                   -->
   <!-- ======================================================================= -->
@@ -1070,9 +1216,73 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     const QC_PASSCODE = 'BlackboardSucks!';
     const QC_TRUST_KEY = 'qc_vault_trusted_v1';
     const STORAGE_KEY = 'qc_command_center_state_v1';
+    const INBOX_STORAGE_KEY = 'qc_study_inbox_v1';
     const ENDPOINT_STORAGE_KEY = 'qc_apps_script_url_v1';
     const SYNC_META_STORAGE_KEY = 'qc_sync_meta_v1';
     const DEFAULT_APPS_SCRIPT_URL = '';
+
+    let voiceMemory = { activeFocus: null, summaries: [], preferences: [] };
+    let inboxItems = [];
+    let activeOutlineData = null;
+    let qcLiveInteractionStatus = 'IDLE';
+    let qcLiveToolStatuses = new Map();
+    let qcLiveMemorySummarizing = false;
+
+    function normalizeVoiceMemory(raw) {
+      if (!raw || typeof raw !== 'object') return { activeFocus: null, summaries: [], preferences: [] };
+      return {
+        activeFocus: raw.activeFocus && typeof raw.activeFocus === 'object' ? { ...raw.activeFocus } : null,
+        summaries: Array.isArray(raw.summaries) ? raw.summaries.slice(-5) : [],
+        preferences: Array.isArray(raw.preferences)
+          ? [...new Set(raw.preferences.map(p => String(p || '').trim()).filter(Boolean))].slice(-10)
+          : [],
+      };
+    }
+
+    function getInboxManifest() {
+      return (Array.isArray(inboxItems) ? inboxItems : []).map(i => ({
+        id: i.id,
+        title: i.title,
+        courseCode: i.courseCode || null,
+        fileType: i.fileType || 'text',
+        addedAt: i.addedAt || '',
+        summary: i.summary || '',
+        hasOutline: Boolean(i.generatedOutline),
+      }));
+    }
+
+    function loadInboxLocal() {
+      try {
+        const raw = localStorage.getItem(INBOX_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) inboxItems = parsed;
+        }
+      } catch (e) {}
+      updateStudyInboxBadges();
+    }
+
+    function saveInboxLocal() {
+      try {
+        localStorage.setItem(INBOX_STORAGE_KEY, JSON.stringify(inboxItems.slice(0, 25)));
+      } catch (e) {}
+      updateStudyInboxBadges();
+    }
+
+    function updateStudyInboxBadges() {
+      const count = Array.isArray(inboxItems) ? inboxItems.length : 0;
+      const topBadge = document.getElementById('studyInboxCountBadge');
+      const sideBadge = document.getElementById('sidebarInboxCountBadge');
+      const liveBadge = document.getElementById('liveInboxCountBadge');
+      const modalCount = document.getElementById('studyInboxModalCount');
+      if (topBadge) {
+        topBadge.textContent = String(count);
+        topBadge.classList.toggle('hidden', count === 0);
+      }
+      if (sideBadge) sideBadge.textContent = String(count);
+      if (liveBadge) liveBadge.textContent = String(count);
+      if (modalCount) modalCount.textContent = `${count} item${count === 1 ? '' : 's'}`;
+    }
 
     let appsScriptUrl = localStorage.getItem(ENDPOINT_STORAGE_KEY) || DEFAULT_APPS_SCRIPT_URL;
     let qcUnlocked = false;
@@ -1297,6 +1507,9 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           if (parsed.whatIfTarget !== undefined && !isNaN(Number(parsed.whatIfTarget))) {
             whatIfTarget = Math.min(100, Math.max(50, Number(parsed.whatIfTarget)));
           }
+          if (parsed.voiceMemory) {
+            voiceMemory = normalizeVoiceMemory(parsed.voiceMemory);
+          }
           if (Array.isArray(parsed.courses)) {
             parsed.courses.forEach(pc => {
               const target = courses.find(c => c.code === pc.code);
@@ -1304,8 +1517,10 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
             });
           }
         }
+        loadInboxLocal();
         ensureRecurringMonthlyTasks();
         syncWhatIfSliderUi();
+        updateLiveMemoryStrip();
       } catch (e) {}
     }
 
@@ -1329,7 +1544,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       if (!qcUnlocked) return;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          courses, deliverables, studyBlocks, personalGoals, goalsLastModified, termConfig, whatIfTarget
+          courses, deliverables, studyBlocks, personalGoals, goalsLastModified, termConfig, whatIfTarget, voiceMemory
         }));
       } catch (e) {}
     }
@@ -1994,6 +2209,15 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       tbody.innerHTML = filtered.map(d => {
         const meta = getCourseMeta(d.course);
         const earned = (d.status === 'Graded' && d.grade !== null) ? ((Number(d.grade) / 100) * d.weight).toFixed(2) + '%' : '—';
+        const safeDraftUrl = typeof d.draftUrl === 'string' && /^https?:\/\//i.test(d.draftUrl.trim()) ? d.draftUrl.trim() : '';
+        const hasNotes = Boolean(d.draftNotes && String(d.draftNotes).trim());
+        const hasOutline = Boolean(d.outline && d.outline.content);
+        const isHighWeight = Number(d.weight) >= 20;
+        const chips = [];
+        if (isHighWeight) chips.push(`<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-mono font-semibold text-amber-300">HIGH</span>`);
+        if (safeDraftUrl) chips.push(`<a href="${escapeHtml(safeDraftUrl)}" target="_blank" rel="noopener noreferrer" class="px-1.5 py-0.5 rounded bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/30 text-[10px] font-semibold text-sky-300 transition">Doc ↗</a>`);
+        if (hasNotes) chips.push(`<button type="button" onclick="openEditDeliverableModal(${d.id})" title="${escapeHtml(String(d.draftNotes).slice(0, 180))}" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-medium text-slate-300 transition">Notes</button>`);
+        if (hasOutline) chips.push(`<button type="button" onclick="openOutlineForDeliverable(${d.id})" class="px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300 transition">Outline</button>`);
         return `
           <tr class="hover:bg-[#131B2B]/70 transition">
             <td class="py-3 px-4">
@@ -2002,7 +2226,12 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
                 <span class="font-mono text-xs font-semibold text-slate-200">${d.course}</span>
               </div>
             </td>
-            <td class="py-3 px-4 font-semibold text-slate-100">${escapeHtml(d.title)}</td>
+            <td class="py-3 px-4 font-semibold text-slate-100">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span>${escapeHtml(d.title)}</span>
+                ${chips.join('')}
+              </div>
+            </td>
             <td class="py-3 px-4 text-xs font-mono font-semibold text-slate-400">W${d.week}</td>
             <td class="py-3 px-4 text-xs text-slate-300 whitespace-nowrap">${formatDateShort(d.due)}</td>
             <td class="py-3 px-4 text-right font-mono font-semibold tabular-nums text-slate-200">${d.weight}%</td>
@@ -2078,8 +2307,47 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       document.getElementById('editDelivDue').value = d.due || '2026-12-06';
       document.getElementById('editDelivStatus').value = d.status || 'Not Started';
       document.getElementById('editDelivGrade').value = d.grade !== null && d.grade !== undefined ? String(d.grade) : '';
+      const draftUrlEl = document.getElementById('editDelivDraftUrl');
+      const draftNotesEl = document.getElementById('editDelivDraftNotes');
+      const outlineRow = document.getElementById('editDelivOutlineRow');
+      if (draftUrlEl) draftUrlEl.value = d.draftUrl || '';
+      if (draftNotesEl) draftNotesEl.value = d.draftNotes || '';
+      if (outlineRow) outlineRow.classList.toggle('hidden', !(d.outline && d.outline.content));
+      syncEditDraftLinkPreview();
       resetEditDeleteConfirm();
       document.getElementById('editDeliverableModal')?.classList.remove('hidden');
+    }
+
+    function syncEditDraftLinkPreview() {
+      const val = (document.getElementById('editDelivDraftUrl')?.value || '').trim();
+      const link = document.getElementById('editDelivDraftUrlLink');
+      if (!link) return;
+      if (/^https?:\/\//i.test(val)) {
+        link.href = val;
+        link.classList.remove('hidden');
+      } else {
+        link.href = '#';
+        link.classList.add('hidden');
+      }
+    }
+
+    function openDeliverableAttachedOutline() {
+      const id = Number(document.getElementById('editDelivId')?.value);
+      if (!id) return;
+      openOutlineForDeliverable(id);
+    }
+
+    function openOutlineForDeliverable(id) {
+      const d = deliverables.find(x => Number(x.id) === Number(id));
+      if (!d || !d.outline?.content) return;
+      openOutlineDrawer({
+        title: d.outline.title || d.title,
+        format: d.outline.format || 'outline',
+        content: d.outline.content,
+        courseNickname: getCourseMeta(d.course).nickname,
+        deliverableId: d.id,
+        createdAt: d.outline.createdAt || '',
+      });
     }
 
     function resetEditDeleteConfirm() {
@@ -2134,12 +2402,14 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       const due = document.getElementById('editDelivDue').value;
       const status = document.getElementById('editDelivStatus').value;
       const rawGrade = document.getElementById('editDelivGrade').value.trim();
+      const draftUrl = (document.getElementById('editDelivDraftUrl')?.value || '').trim();
+      const draftNotes = (document.getElementById('editDelivDraftNotes')?.value || '').trim();
       if (!title) return;
 
       if (window.QcLogic?.applyQcAction) {
         window.QcLogic.applyQcAction(
           { courses, deliverables, personalGoals, studyBlocks },
-          { type: 'update_deliverable', id, course, title, week, weight, due, status, grade: rawGrade === '' ? null : Number(rawGrade) }
+          { type: 'update_deliverable', id, course, title, week, weight, due, status, grade: rawGrade === '' ? null : Number(rawGrade), draftUrl, draftNotes }
         );
       } else {
         d.course = course;
@@ -2147,6 +2417,8 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         d.week = week;
         d.weight = weight;
         d.due = due;
+        d.draftUrl = draftUrl;
+        d.draftNotes = draftNotes;
         if (rawGrade !== '' && !Number.isNaN(Number(rawGrade))) {
           d.grade = Math.max(0, Math.min(110, Number(rawGrade)));
           d.status = 'Graded';
@@ -2159,6 +2431,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       closeModal('editDeliverableModal');
       renderAll();
       pushStateToBackend(true);
+      pushLiveStateUpdate();
       showFeedback('Deliverable Updated', `${getCourseMeta(d.course).nickname}: ${d.title} (${d.weight}%)`);
     }
 
@@ -2617,6 +2890,44 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           switchTab(act.view || 'dashboard');
           continue;
         }
+        if (act.type === 'show_outline') {
+          if (act.inboxItemId) {
+            const matched = inboxItems.find(i => String(i.id) === String(act.inboxItemId));
+            if (matched && act.content) {
+              matched.generatedOutline = act.content;
+              saveInboxLocal();
+              renderStudyInboxList();
+            }
+          }
+          openOutlineDrawer({
+            title: act.title || 'Generated Outline',
+            format: act.format || 'outline',
+            content: act.content || '',
+            courseNickname: act.courseNickname || '',
+            inboxItemId: act.inboxItemId || null,
+            deliverableId: act.deliverableId || null,
+            createdAt: act.createdAt || new Date().toISOString(),
+          });
+          continue;
+        }
+        if (act.type === 'save_focus_memory') {
+          if (act.topic || act.nextStep || act.courseNickname) {
+            voiceMemory.activeFocus = {
+              topic: act.topic || voiceMemory.activeFocus?.topic || '',
+              courseNickname: act.courseNickname || voiceMemory.activeFocus?.courseNickname || '',
+              nextStep: act.nextStep || voiceMemory.activeFocus?.nextStep || '',
+              deliverableId: act.deliverableId ?? voiceMemory.activeFocus?.deliverableId ?? null,
+              updatedAt: act.updatedAt || new Date().toISOString(),
+            };
+          }
+          if (act.preference) {
+            voiceMemory.preferences = [...new Set([...(voiceMemory.preferences || []), act.preference])].slice(-10);
+          }
+          voiceMemory = normalizeVoiceMemory(voiceMemory);
+          updateLiveMemoryStrip();
+          stateChanged = true;
+          continue;
+        }
         if (window.QcLogic?.applyQcAction) {
           const applied = window.QcLogic.applyQcAction(
             { courses, deliverables, personalGoals, studyBlocks, termConfig },
@@ -2634,6 +2945,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         markLocalDirty();
         renderAll();
         pushStateToBackend(false);
+        pushLiveStateUpdate();
       }
       return stateChanged;
     }
@@ -2662,6 +2974,9 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           message: clean,
           history,
           state: { termConfig, courses, deliverables, personalGoals, studyBlocks },
+          voiceMemory,
+          inboxItems,
+          inboxManifest: getInboxManifest(),
           whatIfTarget,
           personaId: qcLivePersonaId,
           todayIso,
@@ -3272,9 +3587,14 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       cancelAllSpeech();
       primeIosSpeechOnModalOpen();
       qcLiveOverlayOpen = true;
+      qcLiveInteractionStatus = 'IDLE';
+      qcLiveToolStatuses.clear();
+      renderQcLiveToolStatuses();
       showQcLiveError('');
       document.getElementById('qcLiveOverlay')?.classList.remove('hidden');
       syncQcVoiceUi();
+      updateStudyInboxBadges();
+      updateLiveMemoryStrip();
       renderQcConversationHistory();
       connectQcLiveWebSocket();
 
@@ -3293,13 +3613,20 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     function closeQcLiveMode() {
+      const turnsToDistill = qcConversationHistory.slice();
       qcLiveOverlayOpen = false;
       stopSpeechRecognitionLoop(true);
       disconnectQcLiveWebSocket();
       cancelAllSpeech();
       qcLiveTurnBusy = false;
+      qcLiveInteractionStatus = 'IDLE';
+      qcLiveToolStatuses.clear();
+      renderQcLiveToolStatuses();
       setQcLiveOrbState('idle');
       document.getElementById('qcLiveOverlay')?.classList.add('hidden');
+      if (turnsToDistill.length >= 2) {
+        summarizeQcLiveMemoryIfNeeded(turnsToDistill);
+      }
     }
 
     function toggleQcHandsFree(enabled) {
@@ -3367,6 +3694,10 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     }
 
     function resetQcLiveConversation() {
+      const turnsToDistill = qcConversationHistory.slice();
+      if (turnsToDistill.length >= 2) {
+        summarizeQcLiveMemoryIfNeeded(turnsToDistill);
+      }
       qcConversationHistory = [];
       qcLocalContext = {
         lastCourseCode: null,
@@ -3378,8 +3709,459 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       };
       showQcLiveError('');
       document.getElementById('qcLiveUserTranscript').textContent = '';
-      document.getElementById('qcLiveAssistantReply').textContent = 'Context cleared. Ready when you are, Colin.';
+      document.getElementById('qcLiveAssistantReply').textContent = 'Context cleared. Prior session saved to rolling memory. Ready when you are, Colin.';
       renderQcConversationHistory();
+    }
+
+    // =========================================================================
+    // ROLLING MEMORY, ASYNC TOOL STATUS CHIPS, STUDY INBOX & OUTLINE DRAWER
+    // =========================================================================
+    function updateLiveMemoryStrip() {
+      const stripEl = document.getElementById('qcLiveMemorySummaryText');
+      const bodyEl = document.getElementById('qcLiveMemoryInspectorBody');
+      const mem = normalizeVoiceMemory(voiceMemory);
+      const count = mem.summaries.length;
+      if (stripEl) {
+        if (mem.activeFocus?.topic) {
+          const coursePart = mem.activeFocus.courseNickname ? `${mem.activeFocus.courseNickname}: ` : '';
+          stripEl.textContent = `Focus: ${coursePart}${mem.activeFocus.topic} · ${count} session${count === 1 ? '' : 's'} remembered`;
+        } else {
+          stripEl.textContent = count
+            ? `Memory loaded · ${count} recent session${count === 1 ? '' : 's'}`
+            : 'Memory ready · 0 prior sessions';
+        }
+      }
+      if (bodyEl) {
+        const parts = [];
+        if (mem.activeFocus?.topic) {
+          parts.push(`
+            <div class="rounded-lg bg-[#0E1420] border border-emerald-500/25 p-2 space-y-0.5">
+              <div class="text-[10px] font-mono uppercase tracking-wider text-emerald-400">Active Focus</div>
+              <div class="font-semibold text-slate-100">${escapeHtml((mem.activeFocus.courseNickname ? mem.activeFocus.courseNickname + ' — ' : '') + mem.activeFocus.topic)}</div>
+              ${mem.activeFocus.nextStep ? `<div class="text-slate-400">Next: ${escapeHtml(mem.activeFocus.nextStep)}</div>` : ''}
+            </div>
+          `);
+        }
+        if (mem.summaries.length) {
+          parts.push(mem.summaries.slice().reverse().map(s => `
+            <div class="rounded-lg bg-[#0E1420] border border-slate-800 p-2 space-y-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-sky-200">${escapeHtml(s.headline || 'Session')}</span>
+                <span class="text-[10px] font-mono text-slate-500">${escapeHtml(s.date || '')}</span>
+              </div>
+              ${s.keyFacts ? `<div class="text-slate-300">${escapeHtml(s.keyFacts)}</div>` : ''}
+              ${s.openThreads ? `<div class="text-slate-400">Open: ${escapeHtml(s.openThreads)}</div>` : ''}
+            </div>
+          `).join(''));
+        }
+        if (mem.preferences.length) {
+          parts.push(`
+            <div class="rounded-lg bg-[#0E1420] border border-slate-800 p-2">
+              <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">Preferences</div>
+              <ul class="list-disc list-inside space-y-0.5 text-slate-300">
+                ${mem.preferences.map(p => `<li>${escapeHtml(p)}</li>`).join('')}
+              </ul>
+            </div>
+          `);
+        }
+        bodyEl.innerHTML = parts.length
+          ? parts.join('')
+          : '<p class="text-slate-500">No rolling memories saved yet. Conversations are distilled automatically when you close or reset QC Live.</p>';
+      }
+    }
+
+    function toggleQcMemoryInspector() {
+      updateLiveMemoryStrip();
+      document.getElementById('qcLiveMemoryInspector')?.classList.toggle('hidden');
+    }
+
+    function clearQcVoiceMemory() {
+      voiceMemory = { activeFocus: null, summaries: [], preferences: [] };
+      updateLiveMemoryStrip();
+      markLocalDirty();
+      saveLocalState();
+      pushStateToBackend(false);
+      pushLiveStateUpdate();
+      showFeedback('Memory Cleared', 'Cross-device rolling memory has been reset.');
+    }
+
+    async function summarizeQcLiveMemoryIfNeeded(turns) {
+      if (location.protocol === 'file:' || qcLiveMemorySummarizing || !Array.isArray(turns) || turns.length < 2) return;
+      qcLiveMemorySummarizing = true;
+      try {
+        const res = await fetch('/api/qc/memory/summarize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            turns: turns.slice(-24),
+            existingMemory: voiceMemory,
+            todayIso: new Date().toISOString().slice(0, 10),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.ok && !data.skipped) {
+          if (data.summary) {
+            voiceMemory.summaries = [...(voiceMemory.summaries || []), data.summary].slice(-5);
+          }
+          if (data.activeFocus) {
+            voiceMemory.activeFocus = data.activeFocus;
+          }
+          if (Array.isArray(data.newPreferences) && data.newPreferences.length) {
+            voiceMemory.preferences = [...new Set([...(voiceMemory.preferences || []), ...data.newPreferences])].slice(-10);
+          }
+          voiceMemory = normalizeVoiceMemory(voiceMemory);
+          updateLiveMemoryStrip();
+          markLocalDirty();
+          saveLocalState();
+          pushStateToBackend(false);
+        }
+      } catch (e) {
+        console.warn('Rolling memory summarization skipped:', e?.message);
+      } finally {
+        qcLiveMemorySummarizing = false;
+      }
+    }
+
+    function handleQcLiveToolStatus(msg) {
+      const key = msg.id || `${msg.name}_${Date.now()}`;
+      qcLiveToolStatuses.set(key, {
+        id: key,
+        label: msg.label || msg.name || 'Working',
+        state: msg.state || 'running',
+        detail: msg.detail || '',
+      });
+      renderQcLiveToolStatuses();
+      if (msg.state === 'done' || msg.state === 'error') {
+        setTimeout(() => {
+          qcLiveToolStatuses.delete(key);
+          renderQcLiveToolStatuses();
+        }, 4200);
+      }
+    }
+
+    function renderQcLiveToolStatuses() {
+      const container = document.getElementById('qcLiveToolStatusList');
+      if (!container) return;
+      const entries = Array.from(qcLiveToolStatuses.values());
+      if (!entries.length) {
+        container.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+      }
+      container.classList.remove('hidden');
+      container.innerHTML = entries.map(item => {
+        const isRunning = item.state === 'running';
+        const isError = item.state === 'error';
+        const borderCls = isError
+          ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+          : isRunning
+          ? 'border-sky-400/40 bg-sky-400/10 text-sky-200'
+          : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200';
+        const dot = isError
+          ? '<span class="text-amber-400 font-bold">!</span>'
+          : isRunning
+          ? '<span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>'
+          : '<span class="text-emerald-400 font-bold">✓</span>';
+        return `
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[11px] font-medium ${borderCls}">
+            ${dot}
+            <span>${escapeHtml(item.label)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openStudyInboxModal() {
+      renderStudyInboxList();
+      setStudyInboxStatus('');
+      document.getElementById('studyInboxModal')?.classList.remove('hidden');
+    }
+
+    function setStudyInboxStatus(text, isError = false) {
+      const el = document.getElementById('studyInboxStatusBanner');
+      if (!el) return;
+      if (!text) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.className = isError
+        ? 'rounded-lg bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200'
+        : 'rounded-lg bg-sky-400/10 border border-sky-400/30 px-3 py-2 text-xs text-sky-200';
+      el.textContent = text;
+    }
+
+    function handleInboxDragOver(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('studyInboxDropzone')?.classList.add('border-sky-400', 'bg-sky-400/10');
+    }
+
+    function handleInboxDragLeave(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('studyInboxDropzone')?.classList.remove('border-sky-400', 'bg-sky-400/10');
+    }
+
+    function handleInboxDrop(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('studyInboxDropzone')?.classList.remove('border-sky-400', 'bg-sky-400/10');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) ingestStudyInboxFile(file);
+    }
+
+    function handleInboxFileSelect(e) {
+      const file = e.target?.files?.[0];
+      if (file) ingestStudyInboxFile(file);
+      e.target.value = '';
+    }
+
+    async function ingestStudyInboxFile(file) {
+      if (file.size > 12 * 1024 * 1024) {
+        setStudyInboxStatus('File is larger than 12 MB. Please split or paste the key excerpt instead.', true);
+        return;
+      }
+      const titleInput = document.getElementById('inboxTitleInput');
+      const courseCode = document.getElementById('inboxCourseSelect')?.value || null;
+      const baseTitle = (titleInput?.value || '').trim() || file.name.replace(/\.[^.]+$/, '');
+      const isText = /\.(txt|md|markdown|csv)$/i.test(file.name) || file.type.startsWith('text/');
+
+      setStudyInboxStatus(`Ingesting & summarizing "${baseTitle}"...`);
+      try {
+        const body = { title: baseTitle, courseCode, fileType: isText ? 'text' : (file.type || 'pdf') };
+        if (isText) {
+          body.textContent = await file.text();
+        } else {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Failed to read file.'));
+            reader.readAsDataURL(file);
+          });
+          body.fileBase64 = dataUrl.split(',')[1] || '';
+          body.mimeType = file.type || 'application/pdf';
+        }
+        await submitStudyInboxIngest(body);
+        if (titleInput) titleInput.value = '';
+      } catch (err) {
+        setStudyInboxStatus(err?.message || 'Could not ingest file.', true);
+      }
+    }
+
+    async function handleInboxPasteIngest() {
+      const ta = document.getElementById('inboxPasteTextarea');
+      const textContent = (ta?.value || '').trim();
+      if (!textContent) {
+        setStudyInboxStatus('Paste some reading text or a rubric first.', true);
+        return;
+      }
+      const titleInput = document.getElementById('inboxTitleInput');
+      const courseCode = document.getElementById('inboxCourseSelect')?.value || null;
+      const title = (titleInput?.value || '').trim() || textContent.split('\n')[0].slice(0, 60) || 'Pasted Reading';
+      setStudyInboxStatus(`Summarizing "${title}"...`);
+      try {
+        await submitStudyInboxIngest({ title, courseCode, fileType: 'paste', textContent });
+        if (ta) ta.value = '';
+        if (titleInput) titleInput.value = '';
+      } catch (err) {
+        setStudyInboxStatus(err?.message || 'Could not ingest pasted text.', true);
+      }
+    }
+
+    async function submitStudyInboxIngest(payload) {
+      if (location.protocol === 'file:') {
+        const item = {
+          id: `inb_${Date.now()}`,
+          title: payload.title,
+          courseCode: payload.courseCode || null,
+          fileType: payload.fileType || 'text',
+          addedAt: new Date().toISOString().slice(0, 10),
+          summary: (payload.textContent || '').replace(/\s+/g, ' ').slice(0, 180) || 'Added offline.',
+          extractedText: payload.textContent || '',
+          generatedOutline: null,
+        };
+        inboxItems.unshift(item);
+      } else {
+        const res = await fetch('/api/qc/inbox/ingest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok || !data.item) {
+          throw new Error(data?.error || `Ingest failed (${res.status})`);
+        }
+        inboxItems.unshift(data.item);
+      }
+      saveInboxLocal();
+      renderStudyInboxList();
+      markLocalDirty();
+      pushStateToBackend(false);
+      pushLiveStateUpdate();
+      setStudyInboxStatus(`Added "${inboxItems[0].title}" — QC can now read and outline it by voice.`);
+    }
+
+    function removeStudyInboxItem(id) {
+      inboxItems = inboxItems.filter(i => String(i.id) !== String(id));
+      saveInboxLocal();
+      renderStudyInboxList();
+      markLocalDirty();
+      pushStateToBackend(false);
+      pushLiveStateUpdate();
+    }
+
+    async function generateOutlineFromInboxItem(id) {
+      const item = inboxItems.find(i => String(i.id) === String(id));
+      if (!item) return;
+      const format = document.getElementById(`inboxFormat_${id}`)?.value || 'discussion_post';
+      const courseNick = item.courseCode ? getCourseMeta(item.courseCode).nickname : null;
+      setStudyInboxStatus(`Drafting ${format.replace('_', ' ')} outline for "${item.title}"...`);
+      try {
+        const res = await fetch('/api/qc/inbox/outline', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: `${item.title} — Outline`,
+            format,
+            sourceText: item.extractedText || item.summary || '',
+            sourceTitle: item.title,
+            courseNickname: courseNick,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.ok || !data.outline) {
+          throw new Error(data?.error || 'Could not generate outline.');
+        }
+        item.generatedOutline = data.outline.content;
+        saveInboxLocal();
+        renderStudyInboxList();
+        setStudyInboxStatus('');
+        openOutlineDrawer({
+          title: data.outline.title,
+          format: data.outline.format,
+          content: data.outline.content,
+          courseNickname: courseNick || '',
+          inboxItemId: item.id,
+          createdAt: data.outline.createdAt,
+        });
+      } catch (err) {
+        setStudyInboxStatus(err?.message || 'Outline generation failed.', true);
+      }
+    }
+
+    function viewInboxItemOutline(id) {
+      const item = inboxItems.find(i => String(i.id) === String(id));
+      if (!item || !item.generatedOutline) return;
+      openOutlineDrawer({
+        title: `${item.title} — Outline`,
+        format: 'outline',
+        content: item.generatedOutline,
+        courseNickname: item.courseCode ? getCourseMeta(item.courseCode).nickname : '',
+        inboxItemId: item.id,
+      });
+    }
+
+    function renderStudyInboxList() {
+      updateStudyInboxBadges();
+      const listEl = document.getElementById('studyInboxList');
+      if (!listEl) return;
+      if (!inboxItems.length) {
+        listEl.innerHTML = `<div class="rounded-xl bg-[#080C14]/60 border border-slate-800/80 p-4 text-center text-xs text-slate-500">No readings dropped yet. Drop a PDF or paste a prompt above, then ask QC to summarize or outline it.</div>`;
+        return;
+      }
+      listEl.innerHTML = inboxItems.map(item => {
+        const courseNick = item.courseCode ? getCourseMeta(item.courseCode).nickname : 'General';
+        const localNote = item.extractedText ? '' : ' <span class="text-amber-300">(summary only on this device)</span>';
+        return `
+          <div class="rounded-xl bg-[#080C14]/85 border border-slate-800 p-3.5 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded bg-sky-400/15 border border-sky-400/25 text-[10px] font-semibold text-sky-300">${escapeHtml(courseNick)}</span>
+                  <span class="text-[10px] font-mono text-slate-500">${escapeHtml(item.addedAt || '')}</span>
+                </div>
+                <h4 class="text-xs sm:text-sm font-semibold text-slate-100 mt-1 truncate">${escapeHtml(item.title)}</h4>
+              </div>
+              <button type="button" onclick="removeStudyInboxItem('${escapeHtml(item.id)}')" class="touch-manipulation px-2 py-1 rounded-md text-[11px] text-rose-300 hover:bg-rose-500/15 transition shrink-0">Remove</button>
+            </div>
+            <p class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(item.summary || '')}${localNote}</p>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <select id="inboxFormat_${escapeHtml(item.id)}" aria-label="Outline format" class="qc-input min-h-[32px] px-2 py-1 rounded-md text-[11px]">
+                <option value="discussion_post">Discussion Post</option>
+                <option value="apa_essay">APA Essay</option>
+                <option value="study_guide">Study Guide</option>
+                <option value="report">Report</option>
+              </select>
+              <button type="button" onclick="generateOutlineFromInboxItem('${escapeHtml(item.id)}')" class="touch-manipulation min-h-[32px] px-2.5 py-1 rounded-md bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/35 text-[11px] font-semibold text-sky-300 transition">Generate Outline</button>
+              ${item.generatedOutline ? `<button type="button" onclick="viewInboxItemOutline('${escapeHtml(item.id)}')" class="touch-manipulation min-h-[32px] px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 transition">View Outline</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openOutlineDrawer(data) {
+      activeOutlineData = data;
+      const titleEl = document.getElementById('outlineDrawerTitle');
+      const badgeEl = document.getElementById('outlineDrawerFormatBadge');
+      const courseEl = document.getElementById('outlineDrawerCourseLabel');
+      const bodyEl = document.getElementById('outlineDrawerBody');
+      const selEl = document.getElementById('outlineAttachDeliverableSelect');
+      if (titleEl) titleEl.textContent = data.title || 'Generated Outline';
+      if (badgeEl) badgeEl.textContent = String(data.format || 'outline').replace(/_/g, ' ');
+      if (courseEl) courseEl.textContent = data.courseNickname ? `· ${data.courseNickname}` : '';
+      if (bodyEl) bodyEl.textContent = data.content || '';
+      if (selEl) {
+        const sorted = deliverables.slice().sort((a, b) => (a.week || 0) - (b.week || 0));
+        selEl.innerHTML = `<option value="">Attach to deliverable...</option>` + sorted.map(d => {
+          const nick = getCourseMeta(d.course).nickname;
+          const selected = data.deliverableId && Number(data.deliverableId) === Number(d.id) ? 'selected' : '';
+          return `<option value="${d.id}" ${selected}>W${d.week} · ${escapeHtml(nick)}: ${escapeHtml(d.title)}</option>`;
+        }).join('');
+      }
+      document.getElementById('outlineDrawerModal')?.classList.remove('hidden');
+    }
+
+    function copyActiveOutline(asMarkdown = true) {
+      if (!activeOutlineData?.content) return;
+      const text = asMarkdown
+        ? activeOutlineData.content
+        : activeOutlineData.content
+            .replace(/^#{1,6}\s+/gm, '')
+            .replace(/\*\*(.*?)\*\*/g, '$1')
+            .replace(/\*(.*?)\*/g, '$1')
+            .replace(/`([^`]+)`/g, '$1');
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).then(
+          () => showFeedback('Copied Outline', asMarkdown ? 'Markdown outline copied to clipboard.' : 'Plain text outline copied to clipboard.'),
+          () => fallbackCopyText(text)
+        );
+      } else {
+        fallbackCopyText(text);
+      }
+    }
+
+    function attachActiveOutlineToDeliverable() {
+      const id = Number(document.getElementById('outlineAttachDeliverableSelect')?.value);
+      if (!id || !activeOutlineData?.content) {
+        showFeedback('Select a Deliverable', 'Choose a deliverable from the dropdown first.');
+        return;
+      }
+      const d = deliverables.find(x => Number(x.id) === id);
+      if (!d) return;
+      d.outline = {
+        title: activeOutlineData.title || d.title,
+        format: activeOutlineData.format || 'outline',
+        content: activeOutlineData.content,
+        createdAt: activeOutlineData.createdAt || new Date().toISOString(),
+      };
+      markLocalDirty();
+      renderAll();
+      pushStateToBackend(false);
+      pushLiveStateUpdate();
+      showFeedback('Outline Attached', `Saved onto ${getCourseMeta(d.course).nickname}: ${d.title}`);
     }
 
     function appendQcHistory(role, text) {
@@ -3572,6 +4354,31 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       }
     }
 
+    function pushLiveStateUpdate() {
+      if (!qcLiveWs || !qcLiveWsReady || qcLiveWs.readyState !== WebSocket.OPEN) return;
+      try {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const clientTime = new Date().toLocaleString([], {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        qcLiveWs.send(JSON.stringify({
+          type: 'update_state',
+          state: { termConfig, courses, deliverables, personalGoals, studyBlocks },
+          voiceMemory,
+          inboxItems,
+          inboxManifest: getInboxManifest(),
+          whatIfTarget,
+          todayIso,
+          clientTime,
+        }));
+      } catch {}
+    }
+
     function connectQcLiveWebSocket() {
       if (location.protocol === 'file:') return;
       if (qcLiveWs && (qcLiveWs.readyState === WebSocket.OPEN || qcLiveWs.readyState === WebSocket.CONNECTING)) {
@@ -3580,11 +4387,16 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       try {
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${location.host}/live`;
-        qcLiveWs = new WebSocket(wsUrl);
+        const ws = new WebSocket(wsUrl);
+        qcLiveWs = ws;
         qcLiveWsConnecting = true;
         qcLiveWsReady = false;
 
-        qcLiveWs.onopen = () => {
+        ws.onopen = () => {
+          if (ws !== qcLiveWs || ws.readyState !== WebSocket.OPEN) {
+            try { ws.close(); } catch {}
+            return;
+          }
           qcLiveWsConnecting = false;
           const todayIso = new Date().toISOString().slice(0, 10);
           const clientTime = new Date().toLocaleString([], {
@@ -3595,17 +4407,21 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
             hour: '2-digit',
             minute: '2-digit',
           });
-          qcLiveWs.send(JSON.stringify({
+          ws.send(JSON.stringify({
             type: 'init',
             personaId: qcLivePersonaId,
             state: { termConfig, courses, deliverables, personalGoals, studyBlocks },
+            voiceMemory,
+            inboxItems,
+            inboxManifest: getInboxManifest(),
             whatIfTarget,
             todayIso,
             clientTime,
           }));
         };
 
-        qcLiveWs.onmessage = (event) => {
+        ws.onmessage = (event) => {
+          if (ws !== qcLiveWs) return;
           try {
             const msg = JSON.parse(event.data);
             if (msg.type === 'ready') {
@@ -3614,7 +4430,7 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
               if (qcLiveOverlayOpen) {
                 const statusEl = document.getElementById('qcLiveStatusText');
                 if (statusEl && (statusEl.textContent.includes('Connecting') || statusEl.textContent.includes('tap Core Orb'))) {
-                  statusEl.textContent = 'Ultra-Fast Live Audio Ready — tap Core Orb to speak';
+                  statusEl.textContent = 'Gemini Live Audio Ready — tap Core Orb to speak';
                 }
               }
             } else if (msg.type === 'audio') {
@@ -3623,6 +4439,17 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
               }
             } else if (msg.type === 'interrupted') {
               cancelLiveAudioPlayback();
+            } else if (msg.type === 'tool_status') {
+              handleQcLiveToolStatus(msg);
+            } else if (msg.type === 'interaction_status') {
+              qcLiveInteractionStatus = msg.status || 'IDLE';
+              if (qcLiveInteractionStatus === 'IN_PROGRESS') {
+                const isPlaying = liveOutputAudioCtx && liveNextChunkStartTime > liveOutputAudioCtx.currentTime + 0.05;
+                if (!isPlaying) setQcLiveOrbState('thinking');
+              } else if (qcLiveInteractionStatus === 'IDLE') {
+                const isPlaying = liveOutputAudioCtx && liveNextChunkStartTime > liveOutputAudioCtx.currentTime + 0.05;
+                if (!isPlaying) setQcLiveOrbState(qcLiveListening ? 'listening' : 'idle');
+              }
             } else if (msg.type === 'user_transcript') {
               if (msg.text) {
                 const tr = document.getElementById('qcLiveUserTranscript');
@@ -3666,12 +4493,14 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
           }
         };
 
-        qcLiveWs.onerror = () => {
+        ws.onerror = () => {
+          if (ws !== qcLiveWs) return;
           qcLiveWsReady = false;
           qcLiveWsConnecting = false;
         };
 
-        qcLiveWs.onclose = () => {
+        ws.onclose = () => {
+          if (ws !== qcLiveWs) return;
           qcLiveWsReady = false;
           qcLiveWsConnecting = false;
           qcLiveWs = null;
@@ -3686,9 +4515,16 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
     function disconnectQcLiveWebSocket() {
       stopLivePcmCapture();
       cancelLiveAudioPlayback();
-      if (qcLiveWs) {
-        try { qcLiveWs.close(); } catch {}
-        qcLiveWs = null;
+      const ws = qcLiveWs;
+      qcLiveWs = null;
+      if (ws) {
+        try {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onerror = null;
+          ws.onclose = null;
+          ws.close();
+        } catch {}
       }
       qcLiveWsReady = false;
       qcLiveWsConnecting = false;
@@ -4462,7 +5298,18 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
         const res = await fetch(`${appsScriptUrl}${sep}action=pull`, { method: 'GET' });
         const data = await res.json();
         if (data && data.ok) {
-          if (Array.isArray(data.deliverables) && data.deliverables.length) deliverables = data.deliverables;
+          if (Array.isArray(data.deliverables) && data.deliverables.length) {
+            const prevById = new Map(deliverables.map(d => [Number(d.id), d]));
+            deliverables = data.deliverables.map(rd => {
+              const prev = prevById.get(Number(rd.id));
+              return {
+                ...rd,
+                draftUrl: rd.draftUrl !== undefined && rd.draftUrl !== '' ? rd.draftUrl : (prev?.draftUrl || ''),
+                draftNotes: rd.draftNotes !== undefined && rd.draftNotes !== '' ? rd.draftNotes : (prev?.draftNotes || ''),
+                outline: rd.outline || prev?.outline || null,
+              };
+            });
+          }
           if (Array.isArray(data.courses) && data.courses.length) {
             data.courses.forEach(rc => {
               const target = courses.find(c => c.code === rc.code);
@@ -4496,7 +5343,34 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
               whatIfTarget = Math.min(100, Math.max(50, Number(data.meta.whatIfTarget)));
               syncWhatIfSliderUi();
             }
+            if (data.meta.voiceMemoryJson) {
+              try {
+                voiceMemory = normalizeVoiceMemory(JSON.parse(String(data.meta.voiceMemoryJson)));
+              } catch {}
+            }
+            if (data.meta.inboxManifestJson) {
+              try {
+                const remoteManifest = JSON.parse(String(data.meta.inboxManifestJson));
+                if (Array.isArray(remoteManifest)) {
+                  const localById = new Map(inboxItems.map(i => [String(i.id), i]));
+                  inboxItems = remoteManifest.map(rm => {
+                    const loc = localById.get(String(rm.id));
+                    return {
+                      ...rm,
+                      extractedText: loc?.extractedText || '',
+                      generatedOutline: loc?.generatedOutline || null,
+                    };
+                  });
+                  saveInboxLocal();
+                }
+              } catch {}
+            }
           }
+          if (data.voiceMemory) {
+            voiceMemory = normalizeVoiceMemory(data.voiceMemory);
+          }
+          updateLiveMemoryStrip();
+          updateStudyInboxBadges();
           ensureRecurringMonthlyTasks();
           qcSyncState.lastSyncedAt = Date.now();
           qcSyncState.dirtySinceSync = false;
@@ -4543,6 +5417,8 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
               termConfig,
               whatIfTarget,
               goalsLastModified,
+              voiceMemory,
+              inboxManifest: getInboxManifest(),
             }
           })
         });
@@ -4719,9 +5595,14 @@ function readAllState_() {
 
   const deliverables = [];
   if (delivSh && delivSh.getLastRow() > 1) {
-    const rows = delivSh.getRange(2, 1, delivSh.getLastRow() - 1, 8).getValues();
+    const dCols = Math.min(11, Math.max(8, delivSh.getLastColumn()));
+    const rows = delivSh.getRange(2, 1, delivSh.getLastRow() - 1, dCols).getValues();
     rows.forEach(function (r) {
       if (r[0] !== '' && r[0] !== null) {
+        let outlineObj = null;
+        if (dCols >= 11 && r[10]) {
+          try { outlineObj = JSON.parse(String(r[10])); } catch (e) {}
+        }
         deliverables.push({
           id: Number(r[0]) || r[0],
           course: String(r[1] || ''),
@@ -4730,7 +5611,10 @@ function readAllState_() {
           due: formatDateCell_(r[4]),
           weight: Number(r[5]) || 0,
           status: String(r[6] || 'Not Started'),
-          grade: (r[7] === '' || r[7] === null) ? null : Number(r[7])
+          grade: (r[7] === '' || r[7] === null) ? null : Number(r[7]),
+          draftUrl: dCols >= 9 ? String(r[8] || '') : '',
+          draftNotes: dCols >= 10 ? String(r[9] || '') : '',
+          outline: outlineObj
         });
       }
     });
@@ -4811,16 +5695,19 @@ function writeAllState_(state) {
   const counts = { deliverables: 0, personalGoals: 0, courses: 0, studyBlocks: 0 };
 
   if (Array.isArray(state.deliverables)) {
-    const sh = getOrCreateSheet_(ss, 'Deliverables', ['ID', 'Course', 'Title', 'Week', 'Due_Date', 'Weight_Pct', 'Status', 'Grade_Pct']);
-    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 8).clearContent();
+    const sh = getOrCreateSheet_(ss, 'Deliverables', ['ID', 'Course', 'Title', 'Week', 'Due_Date', 'Weight_Pct', 'Status', 'Grade_Pct', 'Draft_URL', 'Draft_Notes', 'Outline_JSON']);
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 11).clearContent();
     const rows = state.deliverables.map(function (d) {
       return [
         d.id, d.course, d.title, Number(d.week) || 1,
         d.due || '', Number(d.weight) || 0, d.status || 'Not Started',
-        (d.grade === null || d.grade === undefined || d.grade === '') ? '' : Number(d.grade)
+        (d.grade === null || d.grade === undefined || d.grade === '') ? '' : Number(d.grade),
+        String(d.draftUrl || ''),
+        String(d.draftNotes || ''),
+        d.outline ? JSON.stringify(d.outline).slice(0, 40000) : ''
       ];
     });
-    if (rows.length) sh.getRange(2, 1, rows.length, 8).setValues(rows);
+    if (rows.length) sh.getRange(2, 1, rows.length, 11).setValues(rows);
     counts.deliverables = rows.length;
   }
 
@@ -4866,6 +5753,8 @@ function writeAllState_(state) {
     ['totalWeeks', Number(tc.totalWeeks) || 14],
     ['whatIfTarget', state.whatIfTarget !== undefined ? Number(state.whatIfTarget) : 80],
     ['goalsLastModified', Number(state.goalsLastModified) || 0],
+    ['voiceMemoryJson', state.voiceMemory ? JSON.stringify(state.voiceMemory).slice(0, 45000) : ''],
+    ['inboxManifestJson', Array.isArray(state.inboxManifest) ? JSON.stringify(state.inboxManifest).slice(0, 45000) : '[]'],
     ['lastUpdatedAt', new Date().toISOString()]
   ];
   metaSh.getRange(2, 1, metaRows.length, 2).setValues(metaRows);

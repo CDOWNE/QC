@@ -417,14 +417,52 @@ test('buildFullAcademicContext includes all courses, deliverables, weekly summar
     ...state,
     whatIfTarget: 85,
     todayIso: '2026-12-02',
+    voiceMemory: {
+      activeFocus: { topic: 'WWII APA paper', courseNickname: 'Multidisciplinary', nextStep: 'Draft Ford Willow Run section' },
+      summaries: [{ date: '2026-12-01', headline: 'Reviewed Math standing', keyFacts: 'Need 82% on final', openThreads: 'Start outline' }],
+      preferences: ['Keep replies under two sentences'],
+    },
+    inboxManifest: [
+      { id: 'inb_1', title: 'Ethics Article', courseCode: 'HUMA1012', addedAt: '2026-12-02', summary: 'Automation ethics overview.' },
+    ],
   });
   assert.match(ctx, /TODAY: 2026-12-02/);
+  assert.match(ctx, /Weeks run Sunday-to-Sunday/);
   assert.match(ctx, /Global What-If Remaining Avg Slider: 85%/);
-  assert.match(ctx, /MATS2000 \(Math — Business Mathematics\)/);
+  assert.match(ctx, /Math \(MATS2000 — Business Mathematics\)/);
   assert.match(ctx, /ALL DELIVERABLES \(9\):/);
-  assert.match(ctx, /#50 \| MATS2000 \| "Online Quiz & Review Set"/);
+  assert.match(ctx, /#50 \| Math \(MATS2000\) \| "Online Quiz & Review Set"/);
+  assert.match(ctx, /\[HIGH-WEIGHT\]/);
   assert.match(ctx, /Pay rent \(1st of every month\)/);
   assert.match(ctx, /Rehearse Humanities Presentation/);
+  assert.match(ctx, /STUDY INBOX MANIFEST/);
+  assert.match(ctx, /Ethics Article/);
+  assert.match(ctx, /ROLLING CONVERSATIONAL MEMORY/);
+  assert.match(ctx, /WWII APA paper/);
+});
+
+test('applyQcAction update_deliverable_notes saves and appends draft notes and URL', () => {
+  const state = makeSampleState();
+  const first = applyQcAction(state, {
+    type: 'update_deliverable_notes',
+    id: 58,
+    draftUrl: 'https://docs.google.com/document/d/example',
+    draftNotes: 'Intro drafted.',
+  });
+  assert.equal(first.applied, true);
+  const d = state.deliverables.find((x) => x.id === 58);
+  assert.equal(d.draftUrl, 'https://docs.google.com/document/d/example');
+  assert.equal(d.draftNotes, 'Intro drafted.');
+
+  const second = applyQcAction(state, {
+    type: 'update_deliverable_notes',
+    id: 58,
+    draftNotes: 'Next: add slides.',
+    append: true,
+  });
+  assert.equal(second.applied, true);
+  assert.match(d.draftNotes, /Intro drafted\./);
+  assert.match(d.draftNotes, /Next: add slides\./);
 });
 
 test('parseLocalVoiceCommand does not repeat lastCourseCode on unrelated broad questions', () => {

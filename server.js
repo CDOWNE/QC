@@ -3,7 +3,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
-import { GoogleGenAI, Type, ThinkingLevel, Modality } from '@google/genai';
+import { GoogleGenAI, Type, ThinkingLevel, Modality, Behavior, InteractionStatus } from '@google/genai';
 import {
   buildFullAcademicContext,
   resolveCourseCode,
@@ -48,7 +48,7 @@ const ttsAi = GEMINI_KEY
 const liveAi = GEMINI_KEY
   ? new GoogleGenAI({
       apiKey: GEMINI_KEY,
-      apiVersion: 'v1alpha',
+      apiVersion: 'v1beta',
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
@@ -57,7 +57,7 @@ const liveAi = GEMINI_KEY
     })
   : null;
 
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '25mb' }));
 app.use(express.static(__dirname));
 
 const TTS_VOICE_PROFILES = {
@@ -331,7 +331,296 @@ const QC_TOOL_DECLARATIONS = [
       required: ['view'],
     },
   },
+  {
+    name: 'get_deliverable_context',
+    description:
+      'Retrieve full working notes, linked Google Doc draft URL, and any attached outline for a specific deliverable (e.g., when Colin says "I am going to work on my essay" or asks about a paper/project).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        deliverableId: {
+          type: Type.INTEGER,
+          description: 'Exact numeric #id of the deliverable if known.',
+        },
+        courseCode: {
+          type: Type.STRING,
+          description: 'Optional course code or nickname.',
+        },
+        query: {
+          type: Type.STRING,
+          description: 'Keywords such as "essay", "research paper", "discussion", "case study".',
+        },
+      },
+    },
+  },
+  {
+    name: 'update_deliverable_notes',
+    description:
+      'Save or append working notes, current progress, next step, or a Google Doc draft URL onto a deliverable.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        deliverableId: {
+          type: Type.INTEGER,
+          description: 'Exact numeric #id of the deliverable if known.',
+        },
+        courseCode: {
+          type: Type.STRING,
+          description: 'Optional course code or nickname.',
+        },
+        query: {
+          type: Type.STRING,
+          description: 'Deliverable title keywords if ID is not known.',
+        },
+        draftNotes: {
+          type: Type.STRING,
+          description: 'Working notes, thesis, format details, or current progress.',
+        },
+        draftUrl: {
+          type: Type.STRING,
+          description: 'Optional Google Doc or reference URL.',
+        },
+        append: {
+          type: Type.BOOLEAN,
+          description: 'If true, append to existing notes instead of replacing them.',
+        },
+      },
+    },
+  },
+  {
+    name: 'list_inbox_items',
+    description:
+      'List all readings, PDFs, articles, and rubrics currently dropped into Colin\'s Study Inbox with their IDs, course tags, and short summaries.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        courseCode: {
+          type: Type.STRING,
+          description: 'Optional course code or nickname filter.',
+        },
+      },
+    },
+  },
+  {
+    name: 'read_inbox_item',
+    description:
+      'Read the full extracted text of an article, PDF, or rubric from Colin\'s Study Inbox so you can summarize it or answer questions about it.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        itemId: {
+          type: Type.STRING,
+          description: 'Exact ID of the Study Inbox item if known.',
+        },
+        query: {
+          type: Type.STRING,
+          description: 'Keywords from the inbox file title or topic.',
+        },
+      },
+    },
+  },
+  {
+    name: 'generate_outline',
+    description:
+      'Generate a structured, ready-to-write outline (discussion post, APA essay, or study guide) from a Study Inbox item and/or deliverable notes, push it to Colin\'s Outline Drawer, and optionally attach it to a deliverable.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Title for the generated outline.',
+        },
+        format: {
+          type: Type.STRING,
+          description: 'Outline style: "discussion_post", "apa_essay", "study_guide", or "report".',
+        },
+        inboxItemId: {
+          type: Type.STRING,
+          description: 'Optional Study Inbox item ID to base the outline on.',
+        },
+        inboxQuery: {
+          type: Type.STRING,
+          description: 'Optional keywords to locate the Study Inbox article/rubric.',
+        },
+        deliverableId: {
+          type: Type.INTEGER,
+          description: 'Optional deliverable #id to attach the outline to.',
+        },
+        deliverableQuery: {
+          type: Type.STRING,
+          description: 'Optional keywords to match a deliverable to attach the outline to.',
+        },
+        instructions: {
+          type: Type.STRING,
+          description: 'Any specific prompt requirements, angle, thesis, or length target from Colin.',
+        },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'save_focus_memory',
+    description:
+      'Save Colin\'s current active focus task, next concrete step, or a persistent assistant preference into cross-device rolling memory.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        topic: {
+          type: Type.STRING,
+          description: 'What Colin is currently working on (e.g., "Multidisciplinary WWII APA paper").',
+        },
+        courseNickname: {
+          type: Type.STRING,
+          description: 'Course nickname if relevant (e.g., Multidisciplinary, Humanities).',
+        },
+        nextStep: {
+          type: Type.STRING,
+          description: 'Immediate next actionable step.',
+        },
+        deliverableId: {
+          type: Type.INTEGER,
+          description: 'Optional linked deliverable #id.',
+        },
+        preference: {
+          type: Type.STRING,
+          description: 'Optional persistent preference to remember across sessions.',
+        },
+      },
+    },
+  },
 ];
+
+const QC_LIVE_TOOL_DECLARATIONS = QC_TOOL_DECLARATIONS.map((decl) => ({
+  ...decl,
+  behavior: Behavior.NON_BLOCKING,
+}));
+
+const TOOL_LABELS = {
+  record_grade: 'Logging grade',
+  update_deliverable_status: 'Updating deliverable status',
+  forecast_grade: 'Forecasting grade',
+  solve_target_score: 'Calculating target score',
+  update_course_goal: 'Updating course goal',
+  add_todo: 'Adding to-do',
+  toggle_todo: 'Updating to-do',
+  add_study_block: 'Scheduling study block',
+  toggle_study_block: 'Updating study block',
+  switch_app_view: 'Navigating workspace',
+  get_deliverable_context: 'Pulling draft context',
+  update_deliverable_notes: 'Saving draft notes',
+  list_inbox_items: 'Checking Study Inbox',
+  read_inbox_item: 'Reading dropped document',
+  generate_outline: 'Drafting structured outline',
+  save_focus_memory: 'Saving to rolling memory',
+};
+
+function findInboxItem(inboxItems, itemId, query) {
+  const list = Array.isArray(inboxItems) ? inboxItems : [];
+  if (!list.length) return null;
+  if (itemId) {
+    const exact = list.find((i) => String(i.id) === String(itemId));
+    if (exact) return exact;
+  }
+  if (query) {
+    const tokens = String(query)
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length > 2);
+    let best = null;
+    let bestScore = 0;
+    for (const item of list) {
+      const hay = `${item.title || ''} ${item.courseCode || ''} ${item.summary || ''}`.toLowerCase();
+      let score = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) score++;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = item;
+      }
+    }
+    if (best) return best;
+  }
+  // If user asks for "the article I dropped in" with a single recent item, pick newest
+  return list[0];
+}
+
+async function generateOutlineWithGemini({ title, format, sourceText, sourceTitle, deliverable, courseNickname, instructions }) {
+  if (!ai) {
+    throw new Error('Gemini API key is not configured on the server.');
+  }
+  const styleLabel =
+    format === 'apa_essay'
+      ? 'APA Academic Essay Outline (with thesis, structured sections, evidence placeholders, and reference cues)'
+      : format === 'discussion_post'
+      ? 'University Discussion Post Outline (with hook, core argument, reading takeaways, critical question, and peer-reply angle)'
+      : format === 'study_guide'
+      ? 'Focused Study Guide & Key Concepts Outline'
+      : 'Structured Writing Outline';
+
+  const prompt = [
+    `Create a clear, immediately usable ${styleLabel} in clean Markdown for Colin.`,
+    `Outline Title: ${title}`,
+    courseNickname ? `Course: ${courseNickname}` : '',
+    deliverable ? `Linked Deliverable: "${deliverable.title}" (Due: ${deliverable.due || 'TBD'}, Weight: ${deliverable.weight}%)` : '',
+    deliverable?.draftNotes ? `Existing Draft Notes:\n${deliverable.draftNotes}` : '',
+    instructions ? `Specific Instructions from Colin:\n${instructions}` : '',
+    sourceText
+      ? `Source Reading ("${sourceTitle || 'Dropped Document'}"):\n${String(sourceText).slice(0, 28000)}`
+      : 'No source file text was attached — build the outline from the deliverable context and instructions.',
+    '',
+    'Keep it sharp, practical, and easy to write around (no fluff or motivational filler). Include bullet points for key arguments, supporting points, and a short "Next Step to Start Writing" section at the bottom.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const response = await callWithRetry(() =>
+    ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'You are an executive academic chief of staff preparing crisp, high-utility outlines ready to paste into Google Docs. Output clean Markdown.',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    })
+  );
+
+  return String(response.text || '').trim();
+}
+
+function buildQcSystemInstruction({ persona, academicSnapshot, clientTime, mode = 'live' }) {
+  const base = [
+    `You are ${persona.name}, Colin's executive academic chief of staff inside QC Command Center (Georgian College — Fall 2026).`,
+    `Voice & Persona: ${persona.tagline}. Calm, razor-sharp, grounded, direct JARVIS-style assistant. Never robotic, never scripted, never flirty, zero generic cheerleading or filler.`,
+    'Hard Domain Rules:',
+    '- ALWAYS use course nicknames when speaking or replying: Business Math, Accounting, Humanities, Management, Multidisciplinary. NEVER speak raw course codes (MATS2000, ACTG1000, HUMA1012, MNGM1001, INTS1002) unless Colin explicitly asks for a code.',
+    '- Academic weeks run Sunday to Sunday.',
+    '- Heavy Week flag = >6 deliverables OR >100% combined course weight. High-Weight flag = any single deliverable >=20%. Call these out proactively when relevant.',
+    '- Monthly recurring reminder: pay rent on the 1st of every month.',
+    '- Multi-step workflow autonomy: when Colin gives a compound update (e.g., marks an exam submitted AND says he is switching to an essay), execute BOTH parts naturally—update the status, pull the matching deliverable draft context/notes, and coach the next concrete step.',
+    '- Study Inbox & Outlines: when Colin asks about a dropped-in article/PDF/rubric or wants a discussion/essay outline, check the Study Inbox manifest and call read_inbox_item or generate_outline. If reading or drafting takes a moment, give a concise 1-sentence heads-up.',
+    '- Use rolling conversational memory naturally to preserve continuity across sessions without announcing "according to my memory database."',
+  ];
+
+  if (mode === 'live') {
+    base.push(
+      'Spoken Pacing Rule: Keep answers concise and direct—1 to 3 crisp spoken sentences unless Colin explicitly asks for a detailed breakdown. Avoid markdown symbols or asterisks.'
+    );
+  } else if (mode === 'voice') {
+    base.push(
+      'Format for spoken voice: keep answers clear, direct, and concise (1-2 crisp spoken sentences unless Colin asks for a detailed breakdown). Avoid heavy markdown tables, asterisks, or raw symbols.'
+    );
+  } else {
+    base.push(
+      'Format clearly in concise conversational prose (short paragraphs or brief bullets if comparing multiple courses). Avoid unnecessary filler.'
+    );
+  }
+
+  if (clientTime) base.push(`Current Local Time: ${clientTime}`);
+  base.push('', "=== COLIN'S LIVE ACADEMIC, INBOX & MEMORY CONTEXT ===", academicSnapshot);
+  return base.join('\n');
+}
 
 function executeToolCall(call, workingState, whatIfTarget, clientActions) {
   const args = call?.args || {};
@@ -592,9 +881,217 @@ function executeToolCall(call, workingState, whatIfTarget, clientActions) {
       return { ok: true, navigatedTo: view, courseCode, week };
     }
 
+    case 'get_deliverable_context': {
+      let target = null;
+      if (args.deliverableId !== undefined && args.deliverableId !== null) {
+        target = deliverables.find((d) => Number(d.id) === Number(args.deliverableId));
+      }
+      if (!target) {
+        const preferredCourse = resolveCourseCode(courses, args.courseCode || args.query);
+        const match = findDeliverableCandidates(deliverables, courses, args.query || args.courseCode || '', {
+          preferredCourseCode: preferredCourse,
+        });
+        if (match.status === 'ambiguous' && match.candidates.length > 1) {
+          return {
+            ok: false,
+            ambiguous: true,
+            candidates: match.candidates.map((d) => ({
+              id: d.id,
+              course: d.course,
+              nickname: courses.find((c) => c.code === d.course)?.nickname || d.course,
+              title: d.title,
+              due: d.due,
+              weight: d.weight,
+              status: d.status,
+              hasNotes: Boolean(d.draftNotes),
+              hasDraftUrl: Boolean(d.draftUrl),
+            })),
+            instruction: 'Ask Colin which deliverable he means.',
+          };
+        }
+        target = match.deliverable || match.candidates[0] || null;
+      }
+      if (!target) {
+        return { ok: false, error: 'No matching deliverable found.' };
+      }
+      const courseNick = courses.find((c) => c.code === target.course)?.nickname || target.course;
+      return {
+        ok: true,
+        deliverable: {
+          id: target.id,
+          courseNickname: courseNick,
+          title: target.title,
+          week: target.week,
+          due: target.due,
+          weight: target.weight,
+          highWeight: Number(target.weight) >= 20,
+          status: target.status,
+          grade: target.grade,
+          draftUrl: target.draftUrl || null,
+          draftNotes: target.draftNotes || null,
+          outline: target.outline?.content ? target.outline.content.slice(0, 2500) : null,
+        },
+      };
+    }
+
+    case 'update_deliverable_notes': {
+      const preferredCourse = resolveCourseCode(courses, args.courseCode || args.query);
+      const action = {
+        type: 'update_deliverable_notes',
+        id: args.deliverableId !== undefined && args.deliverableId !== null ? Number(args.deliverableId) : undefined,
+        courseCode: preferredCourse || args.courseCode,
+        query: args.query,
+        draftNotes: typeof args.draftNotes === 'string' ? args.draftNotes : undefined,
+        draftUrl: typeof args.draftUrl === 'string' ? args.draftUrl : undefined,
+        append: Boolean(args.append),
+      };
+      const res = applyQcAction(workingState, action);
+      if (!res.applied) return { ok: false, error: 'Could not find matching deliverable to save notes.' };
+      clientActions.push({ ...action, id: res.deliverable.id });
+      return {
+        ok: true,
+        summary: res.summary,
+        deliverableId: res.deliverable.id,
+        title: res.deliverable.title,
+      };
+    }
+
+    case 'list_inbox_items': {
+      const list = Array.isArray(workingState.inboxItems) ? workingState.inboxItems : [];
+      const filterCode = args.courseCode ? resolveCourseCode(courses, args.courseCode) : null;
+      const filtered = filterCode ? list.filter((i) => i.courseCode === filterCode) : list;
+      return {
+        ok: true,
+        count: filtered.length,
+        items: filtered.map((i) => ({
+          id: i.id,
+          title: i.title,
+          courseNickname: courses.find((c) => c.code === i.courseCode)?.nickname || 'General',
+          fileType: i.fileType || 'text',
+          addedAt: i.addedAt,
+          summary: i.summary || '',
+          hasOutline: Boolean(i.generatedOutline),
+          hasFullText: Boolean(i.extractedText),
+        })),
+      };
+    }
+
+    case 'read_inbox_item': {
+      const picked = findInboxItem(workingState.inboxItems, args.itemId, args.query);
+      if (!picked) {
+        return { ok: false, error: 'The Study Inbox is empty. Ask Colin to drop or paste the reading into QC Study Inbox.' };
+      }
+      const courseNick = courses.find((c) => c.code === picked.courseCode)?.nickname || 'General';
+      return {
+        ok: true,
+        item: {
+          id: picked.id,
+          title: picked.title,
+          courseNickname: courseNick,
+          fileType: picked.fileType,
+          summary: picked.summary,
+          text: String(picked.extractedText || picked.summary || '').slice(0, 12000),
+          truncated: String(picked.extractedText || '').length > 12000,
+        },
+      };
+    }
+
+    case 'save_focus_memory': {
+      const action = {
+        type: 'save_focus_memory',
+        topic: typeof args.topic === 'string' ? args.topic.trim() : undefined,
+        courseNickname: typeof args.courseNickname === 'string' ? args.courseNickname.trim() : undefined,
+        nextStep: typeof args.nextStep === 'string' ? args.nextStep.trim() : undefined,
+        deliverableId: args.deliverableId !== undefined && args.deliverableId !== null ? Number(args.deliverableId) : undefined,
+        preference: typeof args.preference === 'string' ? args.preference.trim() : undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      clientActions.push(action);
+      return { ok: true, saved: action };
+    }
+
     default:
       return { ok: false, error: `Unknown tool: ${call.name}` };
   }
+}
+
+async function executeToolCallAsync(call, workingState, whatIfTarget, clientActions) {
+  if (call?.name === 'generate_outline') {
+    const args = call.args || {};
+    const courses = workingState.courses || [];
+    const deliverables = workingState.deliverables || [];
+    const inboxItem = findInboxItem(workingState.inboxItems, args.inboxItemId, args.inboxQuery);
+
+    let targetDeliv = null;
+    if (args.deliverableId !== undefined && args.deliverableId !== null) {
+      targetDeliv = deliverables.find((d) => Number(d.id) === Number(args.deliverableId)) || null;
+    } else if (args.deliverableQuery) {
+      const match = findDeliverableCandidates(deliverables, courses, args.deliverableQuery);
+      targetDeliv = match.deliverable || match.candidates[0] || null;
+    }
+
+    const courseCode = targetDeliv?.course || inboxItem?.courseCode || null;
+    const courseNickname = courses.find((c) => c.code === courseCode)?.nickname || null;
+    const title = String(args.title || targetDeliv?.title || inboxItem?.title || 'Draft Outline').trim();
+    const format = String(args.format || 'discussion_post').trim();
+
+    try {
+      const outlineMarkdown = await generateOutlineWithGemini({
+        title,
+        format,
+        sourceText: inboxItem?.extractedText || inboxItem?.summary || '',
+        sourceTitle: inboxItem?.title || '',
+        deliverable: targetDeliv,
+        courseNickname,
+        instructions: args.instructions || '',
+      });
+      const createdAt = new Date().toISOString();
+      const outlineObj = { title, format, content: outlineMarkdown, createdAt };
+
+      if (targetDeliv) {
+        targetDeliv.outline = outlineObj;
+        clientActions.push({
+          type: 'update_deliverable_notes',
+          id: targetDeliv.id,
+          outline: outlineObj,
+        });
+      }
+      if (inboxItem) {
+        inboxItem.generatedOutline = outlineMarkdown;
+      }
+      clientActions.push({
+        type: 'show_outline',
+        title,
+        format,
+        content: outlineMarkdown,
+        courseNickname,
+        inboxItemId: inboxItem?.id || null,
+        deliverableId: targetDeliv?.id || null,
+        createdAt,
+      });
+
+      const firstHeadings = outlineMarkdown
+        .split('\n')
+        .filter((l) => /^#{1,3}\s+/.test(l.trim()))
+        .slice(0, 5)
+        .map((l) => l.replace(/^#{1,3}\s+/, '').trim());
+
+      return {
+        ok: true,
+        title,
+        format,
+        attachedToDeliverable: targetDeliv ? targetDeliv.title : null,
+        sourceInboxItem: inboxItem ? inboxItem.title : null,
+        sections: firstHeadings,
+        instruction:
+          'The full outline is now open in Colin\'s Outline Drawer. Give a crisp 1-2 sentence spoken summary of its main sections and invite him to adjust any angle.',
+      };
+    } catch (err) {
+      return { ok: false, error: `Outline generation failed: ${extractErrorMessage(err)}` };
+    }
+  }
+
+  return executeToolCall(call, workingState, whatIfTarget, clientActions);
 }
 
 function computeMetricsSnapshot(course, deliverables, whatIfTarget) {
@@ -672,7 +1169,7 @@ app.get('/api/health', (req, res) => {
     aiConfigured: Boolean(ai),
     liveAvailable: Boolean(liveAi),
     models: {
-      live: 'gemini-3.8-live',
+      live: 'gemini-4-live',
       chat: 'gemini-4-hydrogen',
       transcribe: 'gemini-3.5-transcribe',
       tts: 'gemini-3.8-flash-lite-tts',
@@ -822,7 +1319,20 @@ app.post('/api/qc/chat', async (req, res) => {
       deliverables: JSON.parse(JSON.stringify(Array.isArray(rawState.deliverables) ? rawState.deliverables : [])),
       personalGoals: JSON.parse(JSON.stringify(Array.isArray(rawState.personalGoals) ? rawState.personalGoals : [])),
       studyBlocks: JSON.parse(JSON.stringify(Array.isArray(rawState.studyBlocks) ? rawState.studyBlocks : [])),
+      inboxItems: Array.isArray(req.body?.inboxItems) ? JSON.parse(JSON.stringify(req.body.inboxItems)) : [],
     };
+    const voiceMemory = req.body?.voiceMemory || rawState.voiceMemory || null;
+    const inboxManifest = Array.isArray(req.body?.inboxManifest)
+      ? req.body.inboxManifest
+      : workingState.inboxItems.map((i) => ({
+          id: i.id,
+          title: i.title,
+          courseCode: i.courseCode || null,
+          fileType: i.fileType || 'text',
+          addedAt: i.addedAt || '',
+          summary: i.summary || '',
+          hasOutline: Boolean(i.generatedOutline),
+        }));
     const whatIfTarget = Number(req.body?.whatIfTarget ?? 80);
     const personaId = typeof req.body?.personaId === 'string' ? req.body.personaId : 'scarlett';
     const persona = getVoicePersona(personaId);
@@ -836,29 +1346,18 @@ app.post('/api/qc/chat', async (req, res) => {
       deliverables: workingState.deliverables,
       personalGoals: workingState.personalGoals,
       studyBlocks: workingState.studyBlocks,
+      voiceMemory,
+      inboxManifest,
       whatIfTarget,
       todayIso,
     });
 
-    const systemInstruction = [
-      `You are ${persona.name}, Colin's personal academic & life assistant inside QC Command Center.`,
-      `Voice & Tone: ${persona.tagline}. Speak naturally, concisely, warmly, and directly like a sharp human assistant — never robotic, never scripted, and never overly flattering or flirty.`,
-      `Your Role: Help Colin with literally anything he asks — checking grades, forecasting what-ifs, logging scores, updating goals, planning study blocks, managing to-dos, prioritizing crunch weeks, breaking down study topics, explaining accounting/math/management/humanities/research concepts, drafting emails to professors, or general productivity/life questions.`,
-      source === 'voice'
-        ? 'Format for spoken voice: keep answers very clear, direct, and concise (1-2 crisp spoken sentences unless Colin explicitly asks for a detailed breakdown or study plan). Avoid heavy markdown tables, asterisks, or raw symbols so speech sounds natural.'
-        : 'Format clearly in concise conversational prose (short paragraphs or brief bullets if comparing multiple courses). Avoid unnecessary filler.',
-      'Important Accuracy Rules:',
-      '1. Use the provided academic data below as ground truth for all of Colin\'s classes, grades, due dates, study blocks, and to-dos.',
-      '2. Whenever Colin asks to log/update a grade, change a deliverable status, update a course goal, schedule/complete a study block, add/check off a to-do, or run a grade forecast / target-needed calculation, ALWAYS invoke the appropriate tool so calculations and state changes are exact and reflected in the app.',
-      '3. When reporting grade forecasts, share both the slider-based projection and the min-max range (floor to ceiling) when useful, and mention any syllabus weight discrepancy if the tool flags hasWeightWarning.',
-      '4. If a tool returns ambiguous candidates, naturally ask Colin which specific item he meant.',
-      clientTime ? `Current Local Time: ${clientTime}` : '',
-      '',
-      '=== COLIN\'S LIVE ACADEMIC & SCHEDULE CONTEXT ===',
+    const systemInstruction = buildQcSystemInstruction({
+      persona,
       academicSnapshot,
-    ]
-      .filter(Boolean)
-      .join('\n');
+      clientTime,
+      mode: source === 'voice' ? 'voice' : 'text',
+    });
 
     const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-14) : [];
     const contents = [];
@@ -910,16 +1409,18 @@ app.post('/api/qc/chat', async (req, res) => {
 
       if (functionCalls && functionCalls.length > 0 && candidateContent) {
         contents.push(candidateContent);
-        const toolParts = functionCalls.map((call) => {
-          const result = executeToolCall(call, workingState, whatIfTarget, clientActions);
-          return {
-            functionResponse: {
-              id: call.id,
-              name: call.name,
-              response: { result },
-            },
-          };
-        });
+        const toolParts = await Promise.all(
+          functionCalls.map(async (call) => {
+            const result = await executeToolCallAsync(call, workingState, whatIfTarget, clientActions);
+            return {
+              functionResponse: {
+                id: call.id,
+                name: call.name,
+                response: { result },
+              },
+            };
+          })
+        );
         contents.push({ role: 'user', parts: toolParts });
         continue;
       }
@@ -959,7 +1460,219 @@ app.post('/api/qc/chat', async (req, res) => {
 });
 
 // =============================================================================
-// GEMINI MULTIMODAL LIVE API WEBSOCKET BRIDGE (/live)
+// ASYNC WORKER ROUTES: STUDY INBOX INGEST, OUTLINE STUDIO & ROLLING MEMORY
+// =============================================================================
+app.post('/api/qc/inbox/ingest', async (req, res) => {
+  try {
+    const title = String(req.body?.title || 'Untitled Reading').trim().slice(0, 140);
+    const courseCode = req.body?.courseCode ? String(req.body.courseCode).trim() : null;
+    const fileType = String(req.body?.fileType || 'text').trim();
+    const rawText = typeof req.body?.textContent === 'string' ? req.body.textContent.trim() : '';
+    const fileBase64 = typeof req.body?.fileBase64 === 'string' ? req.body.fileBase64.trim() : '';
+    const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.split(';')[0].trim() : 'application/pdf';
+
+    if (!rawText && !fileBase64) {
+      return res.status(400).json({ ok: false, error: 'Provide either text content or a file payload.' });
+    }
+
+    let extractedText = rawText.slice(0, 45000);
+    let summary = '';
+
+    if (ai) {
+      if (fileBase64) {
+        const allowedMime = /^(application\/pdf|text\/[a-z0-9.+-]+|image\/[a-z0-9.+-]+)$/i.test(mimeType)
+          ? mimeType
+          : 'application/pdf';
+        const resp = await callWithRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: {
+              parts: [
+                { inlineData: { mimeType: allowedMime, data: fileBase64 } },
+                {
+                  text:
+                    'Extract the readable study text/key content from this document (up to 18000 characters, preserving headings, arguments, rubric criteria, and citations) AND write a crisp 1-2 sentence executive summary of what this document is and why it matters for a student assignment.',
+                },
+              ],
+            },
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  summary: { type: Type.STRING, description: '1-2 concise sentences summarizing the document.' },
+                  extractedText: { type: Type.STRING, description: 'Clean extracted text preserving key structure.' },
+                },
+                required: ['summary', 'extractedText'],
+              },
+            },
+          })
+        );
+        const parsed = JSON.parse(String(resp.text || '{}'));
+        summary = String(parsed.summary || '').trim().slice(0, 340);
+        extractedText = String(parsed.extractedText || '').trim().slice(0, 45000);
+      } else {
+        const resp = await callWithRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Summarize this college reading/rubric ("${title}") in 1-2 sharp, informative sentences so a voice assistant knows what it contains:\n\n${extractedText.slice(0, 12000)}`,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          })
+        );
+        summary = String(resp.text || '').trim().replace(/\s+/g, ' ').slice(0, 340);
+      }
+    } else {
+      summary = extractedText ? extractedText.replace(/\s+/g, ' ').slice(0, 180) + (extractedText.length > 180 ? '...' : '') : 'PDF added (configure Gemini API key to extract text).';
+    }
+
+    const item = {
+      id: `inb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      courseCode,
+      fileType,
+      addedAt: new Date().toISOString().slice(0, 10),
+      summary: summary || 'Ready for review and outline generation.',
+      extractedText,
+      generatedOutline: null,
+    };
+
+    return res.json({ ok: true, item });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    return res.status(formatted.status).json({ ok: false, error: formatted.error });
+  }
+});
+
+app.post('/api/qc/inbox/outline', async (req, res) => {
+  if (!ai) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Gemini API key is not configured on the server.',
+    });
+  }
+  try {
+    const title = String(req.body?.title || 'Draft Outline').trim();
+    const format = String(req.body?.format || 'discussion_post').trim();
+    const sourceText = String(req.body?.sourceText || '');
+    const sourceTitle = String(req.body?.sourceTitle || '');
+    const deliverable = req.body?.deliverable || null;
+    const courseNickname = req.body?.courseNickname || null;
+    const instructions = String(req.body?.instructions || '');
+
+    const content = await generateOutlineWithGemini({
+      title,
+      format,
+      sourceText,
+      sourceTitle,
+      deliverable,
+      courseNickname,
+      instructions,
+    });
+    return res.json({
+      ok: true,
+      outline: {
+        title,
+        format,
+        content,
+        createdAt: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    return res.status(formatted.status).json({ ok: false, error: formatted.error });
+  }
+});
+
+app.post('/api/qc/memory/summarize', async (req, res) => {
+  if (!ai) {
+    return res.status(503).json({ ok: false, error: 'Gemini API key is not configured.' });
+  }
+  try {
+    const turns = Array.isArray(req.body?.turns) ? req.body.turns.slice(-24) : [];
+    if (turns.length < 2) {
+      return res.json({ ok: true, skipped: true });
+    }
+    const todayIso = String(req.body?.todayIso || new Date().toISOString().slice(0, 10));
+    const existingFocus = req.body?.existingMemory?.activeFocus || null;
+    const transcript = turns
+      .map((t) => `${t.role === 'user' ? 'Colin' : 'QC'}: ${String(t.text || '').trim()}`)
+      .join('\n')
+      .slice(0, 8000);
+
+    const resp = await callWithRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          `Distill this short voice conversation between Colin and his academic assistant QC (${todayIso}) into compact cross-device memory.`,
+          'Use course nicknames (Business Math, Accounting, Humanities, Management, Multidisciplinary) — never raw course codes.',
+          existingFocus ? `Previous Active Focus: ${JSON.stringify(existingFocus)}` : '',
+          '',
+          `Transcript:\n${transcript}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING, description: 'Short 6-12 word summary of the session.' },
+              keyFacts: { type: Type.STRING, description: 'Important updates, grades logged, decisions, or essay context (<=160 chars).' },
+              openThreads: { type: Type.STRING, description: 'Unfinished next steps or follow-ups (<=140 chars).' },
+              activeFocusTopic: { type: Type.STRING, description: 'Current main deliverable/topic Colin is working on, or empty string.' },
+              activeFocusCourse: { type: Type.STRING, description: 'Course nickname for active focus, or empty string.' },
+              activeFocusNextStep: { type: Type.STRING, description: 'Concrete next step for active focus, or empty string.' },
+              newPreferences: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Any explicit long-term user preferences stated in this conversation (usually empty).',
+              },
+            },
+            required: ['headline', 'keyFacts', 'openThreads'],
+          },
+        },
+      })
+    );
+
+    const parsed = JSON.parse(String(resp.text || '{}'));
+    const summary = {
+      id: `mem_${Date.now()}`,
+      date: todayIso,
+      headline: String(parsed.headline || 'QC Live session').trim().slice(0, 120),
+      keyFacts: String(parsed.keyFacts || '').trim().slice(0, 200),
+      openThreads: String(parsed.openThreads || '').trim().slice(0, 180),
+    };
+    const activeFocus =
+      parsed.activeFocusTopic || parsed.activeFocusNextStep
+        ? {
+            topic: String(parsed.activeFocusTopic || existingFocus?.topic || '').trim().slice(0, 120),
+            courseNickname: String(parsed.activeFocusCourse || existingFocus?.courseNickname || '').trim().slice(0, 40),
+            nextStep: String(parsed.activeFocusNextStep || '').trim().slice(0, 160),
+            deliverableId: existingFocus?.deliverableId || null,
+            updatedAt: new Date().toISOString(),
+          }
+        : null;
+
+    return res.json({
+      ok: true,
+      summary,
+      activeFocus,
+      newPreferences: Array.isArray(parsed.newPreferences)
+        ? parsed.newPreferences.map((p) => String(p || '').trim()).filter(Boolean).slice(0, 3)
+        : [],
+    });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    return res.status(formatted.status).json({ ok: false, error: formatted.error });
+  }
+});
+
+// =============================================================================
+// GEMINI 4 LIVE API WEBSOCKET BRIDGE (/live — v1beta, non-blocking async tools)
 // =============================================================================
 const wss = new WebSocketServer({ server, path: '/live' });
 
@@ -967,9 +1680,35 @@ wss.on('connection', (clientWs) => {
   let session = null;
   let closed = false;
   let workingState = null;
+  let voiceMemory = null;
+  let inboxManifest = [];
   let whatIfTarget = 80;
   let personaId = 'scarlett';
-  let clientActions = [];
+  let todayIso = new Date().toISOString().slice(0, 10);
+  let clientTime = '';
+
+  const safeSend = (payload) => {
+    if (closed || clientWs.readyState !== 1) return;
+    try {
+      clientWs.send(JSON.stringify(payload));
+    } catch {}
+  };
+
+  const buildCurrentInstruction = () => {
+    const persona = getVoicePersona(personaId);
+    const snapshot = buildFullAcademicContext({
+      termConfig: workingState.termConfig,
+      courses: workingState.courses,
+      deliverables: workingState.deliverables,
+      personalGoals: workingState.personalGoals,
+      studyBlocks: workingState.studyBlocks,
+      voiceMemory,
+      inboxManifest,
+      whatIfTarget,
+      todayIso,
+    });
+    return buildQcSystemInstruction({ persona, academicSnapshot: snapshot, clientTime, mode: 'live' });
+  };
 
   const cleanup = () => {
     if (closed) return;
@@ -994,37 +1733,38 @@ wss.on('connection', (clientWs) => {
 
       if (msg.type === 'init') {
         if (!liveAi) {
-          clientWs.send(
-            JSON.stringify({
-              type: 'error',
-              error: 'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
-            })
-          );
+          safeSend({
+            type: 'error',
+            error: 'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+          });
           return;
         }
 
         personaId = msg.personaId || 'scarlett';
-        const persona = getVoicePersona(personaId);
+        const rawInboxItems = Array.isArray(msg.inboxItems) ? msg.inboxItems : [];
         workingState = {
           termConfig: msg.state?.termConfig || { termName: 'Fall 2026 Term', currentWeek: 12, totalWeeks: 14 },
           courses: JSON.parse(JSON.stringify(Array.isArray(msg.state?.courses) ? msg.state.courses : [])),
           deliverables: JSON.parse(JSON.stringify(Array.isArray(msg.state?.deliverables) ? msg.state.deliverables : [])),
           personalGoals: JSON.parse(JSON.stringify(Array.isArray(msg.state?.personalGoals) ? msg.state.personalGoals : [])),
           studyBlocks: JSON.parse(JSON.stringify(Array.isArray(msg.state?.studyBlocks) ? msg.state.studyBlocks : [])),
+          inboxItems: JSON.parse(JSON.stringify(rawInboxItems)),
         };
+        voiceMemory = msg.voiceMemory || msg.state?.voiceMemory || null;
+        inboxManifest = Array.isArray(msg.inboxManifest)
+          ? msg.inboxManifest
+          : workingState.inboxItems.map((i) => ({
+              id: i.id,
+              title: i.title,
+              courseCode: i.courseCode || null,
+              fileType: i.fileType || 'text',
+              addedAt: i.addedAt || '',
+              summary: i.summary || '',
+              hasOutline: Boolean(i.generatedOutline),
+            }));
         whatIfTarget = Number(msg.whatIfTarget ?? 80);
-        const todayIso = msg.todayIso || new Date().toISOString().slice(0, 10);
-        const clientTime = msg.clientTime || '';
-
-        const academicSnapshot = buildFullAcademicContext({
-          termConfig: workingState.termConfig,
-          courses: workingState.courses,
-          deliverables: workingState.deliverables,
-          personalGoals: workingState.personalGoals,
-          studyBlocks: workingState.studyBlocks,
-          whatIfTarget,
-          todayIso,
-        });
+        todayIso = msg.todayIso || new Date().toISOString().slice(0, 10);
+        clientTime = msg.clientTime || '';
 
         const liveVoiceName =
           personaId === 'camille'
@@ -1035,82 +1775,93 @@ wss.on('connection', (clientWs) => {
             ? 'Fenrir'
             : 'Kore';
 
-        const systemInstruction = [
-          `You are ${persona.name}, Colin's academic assistant inside QC Command Center.`,
-          `Voice & Persona: ${persona.tagline}. Concise, poised, sharp, direct JARVIS-style assistant. Never robotic, never flirty, never verbose.`,
-          `Role: Answer Colin's questions about his schedule, classes, grades, what-if projections, study blocks, and tasks immediately in spoken voice.`,
-          `Crucial Spoken Rule: Keep answers to 1-2 short, punchy spoken sentences unless Colin explicitly asks for an extensive breakdown. Respond immediately without filler.`,
-          `When Colin asks to log a score, change a deliverable status, update a course goal, or forecast grades, call the matching tool immediately so his dashboard updates.`,
-          clientTime ? `Current Local Time: ${clientTime}` : '',
-          '',
-          `=== COLIN'S LIVE ACADEMIC & SCHEDULE CONTEXT ===`,
-          academicSnapshot,
-        ]
-          .filter(Boolean)
-          .join('\n');
+        const systemInstruction = buildCurrentInstruction();
 
         try {
           session = await liveAi.live.connect({
-            model: 'gemini-3.8-live',
+            model: 'gemini-4-live',
             config: {
               responseModalities: [Modality.AUDIO],
               inputAudioTranscription: {},
               outputAudioTranscription: {},
+              thinkingConfig: {
+                thinkingLevel: ThinkingLevel.LOW,
+              },
               speechConfig: {
                 voiceConfig: { prebuiltVoiceConfig: { voiceName: liveVoiceName } },
               },
               systemInstruction,
-              tools: [{ functionDeclarations: QC_TOOL_DECLARATIONS }],
+              tools: [{ functionDeclarations: QC_LIVE_TOOL_DECLARATIONS }],
             },
             callbacks: {
               onmessage: (liveMsg) => {
                 if (closed) return;
-                // 1. Audio parts:
+                // 1. Audio parts (24kHz PCM):
                 for (const part of liveMsg.serverContent?.modelTurn?.parts ?? []) {
                   if (part.inlineData?.data) {
-                    clientWs.send(JSON.stringify({ type: 'audio', audio: part.inlineData.data }));
+                    safeSend({ type: 'audio', audio: part.inlineData.data });
                   }
                 }
                 // 2. Interrupted (barge-in):
                 if (liveMsg.serverContent?.interrupted) {
-                  clientWs.send(JSON.stringify({ type: 'interrupted' }));
+                  safeSend({ type: 'interrupted' });
                 }
                 // 3. Transcriptions:
                 if (liveMsg.serverContent?.inputTranscription?.text) {
-                  clientWs.send(
-                    JSON.stringify({ type: 'user_transcript', text: liveMsg.serverContent.inputTranscription.text })
-                  );
+                  safeSend({ type: 'user_transcript', text: liveMsg.serverContent.inputTranscription.text });
                 }
                 if (liveMsg.serverContent?.outputTranscription?.text) {
-                  clientWs.send(
-                    JSON.stringify({ type: 'assistant_text', text: liveMsg.serverContent.outputTranscription.text })
-                  );
+                  safeSend({ type: 'assistant_text', text: liveMsg.serverContent.outputTranscription.text });
                 }
-                // 4. Function calls:
+                // 4. Interaction status (tracks background reasoning + non-blocking tools):
+                const status = liveMsg.serverContent?.interactionStatus;
+                if (status === InteractionStatus.IN_PROGRESS || status === InteractionStatus.IDLE) {
+                  safeSend({ type: 'interaction_status', status });
+                }
+                // 5. Non-blocking async function calls:
                 if (liveMsg.toolCall?.functionCalls?.length) {
-                  const functionResponses = [];
                   for (const call of liveMsg.toolCall.functionCalls) {
-                    const result = executeToolCall(call, workingState, whatIfTarget, clientActions);
-                    functionResponses.push({
-                      id: call.id,
-                      name: call.name,
-                      response: { result },
-                    });
-                  }
-                  session.sendToolResponse({ functionResponses });
-                  if (clientActions.length) {
-                    clientWs.send(JSON.stringify({ type: 'actions', actions: clientActions.slice() }));
-                    clientActions = [];
+                    const label = TOOL_LABELS[call.name] || call.name;
+                    safeSend({ type: 'tool_status', id: call.id, name: call.name, label, state: 'running' });
+                    (async () => {
+                      const callActions = [];
+                      const result = await executeToolCallAsync(call, workingState, whatIfTarget, callActions);
+                      if (closed || !session) return;
+                      if (callActions.length) {
+                        safeSend({ type: 'actions', actions: callActions });
+                      }
+                      safeSend({
+                        type: 'tool_status',
+                        id: call.id,
+                        name: call.name,
+                        label,
+                        state: result?.ok === false ? 'error' : 'done',
+                        detail: result?.summary || result?.title || result?.error || '',
+                      });
+                      try {
+                        session.sendToolResponse({
+                          functionResponses: [
+                            {
+                              id: call.id,
+                              name: call.name,
+                              response: { result },
+                            },
+                          ],
+                        });
+                      } catch (sendErr) {
+                        console.warn('sendToolResponse failed:', sendErr?.message);
+                      }
+                    })();
                   }
                 }
-                // 5. Turn complete:
+                // 6. Turn complete:
                 if (liveMsg.serverContent?.turnComplete) {
-                  clientWs.send(JSON.stringify({ type: 'turn_complete' }));
+                  safeSend({ type: 'turn_complete' });
                 }
               },
               onerror: (err) => {
                 if (closed) return;
-                clientWs.send(JSON.stringify({ type: 'error', error: extractErrorMessage(err) }));
+                safeSend({ type: 'error', error: extractErrorMessage(err) });
               },
               onclose: () => {
                 cleanup();
@@ -1118,9 +1869,9 @@ wss.on('connection', (clientWs) => {
             },
           });
 
-          clientWs.send(JSON.stringify({ type: 'ready' }));
+          safeSend({ type: 'ready', model: 'gemini-4-live' });
         } catch (err) {
-          clientWs.send(JSON.stringify({ type: 'error', error: extractErrorMessage(err) }));
+          safeSend({ type: 'error', error: extractErrorMessage(err) });
           cleanup();
         }
         return;
@@ -1146,17 +1897,41 @@ wss.on('connection', (clientWs) => {
         return;
       }
 
-      if (msg.type === 'update_state') {
+      if (msg.type === 'update_state' && workingState) {
         if (msg.state) {
           workingState = {
-            termConfig: msg.state.termConfig || workingState?.termConfig,
-            courses: Array.isArray(msg.state.courses) ? msg.state.courses : workingState?.courses,
-            deliverables: Array.isArray(msg.state.deliverables) ? msg.state.deliverables : workingState?.deliverables,
-            personalGoals: Array.isArray(msg.state.personalGoals) ? msg.state.personalGoals : workingState?.personalGoals,
-            studyBlocks: Array.isArray(msg.state.studyBlocks) ? msg.state.studyBlocks : workingState?.studyBlocks,
+            termConfig: msg.state.termConfig || workingState.termConfig,
+            courses: Array.isArray(msg.state.courses) ? msg.state.courses : workingState.courses,
+            deliverables: Array.isArray(msg.state.deliverables) ? msg.state.deliverables : workingState.deliverables,
+            personalGoals: Array.isArray(msg.state.personalGoals) ? msg.state.personalGoals : workingState.personalGoals,
+            studyBlocks: Array.isArray(msg.state.studyBlocks) ? msg.state.studyBlocks : workingState.studyBlocks,
+            inboxItems: Array.isArray(msg.inboxItems) ? msg.inboxItems : workingState.inboxItems,
           };
+        } else if (Array.isArray(msg.inboxItems)) {
+          workingState.inboxItems = msg.inboxItems;
+        }
+        if (msg.voiceMemory !== undefined) voiceMemory = msg.voiceMemory;
+        if (Array.isArray(msg.inboxManifest)) {
+          inboxManifest = msg.inboxManifest;
+        } else if (Array.isArray(msg.inboxItems)) {
+          inboxManifest = msg.inboxItems.map((i) => ({
+            id: i.id,
+            title: i.title,
+            courseCode: i.courseCode || null,
+            fileType: i.fileType || 'text',
+            addedAt: i.addedAt || '',
+            summary: i.summary || '',
+            hasOutline: Boolean(i.generatedOutline),
+          }));
         }
         if (msg.whatIfTarget !== undefined) whatIfTarget = Number(msg.whatIfTarget);
+        if (session && typeof session.sendContextUpdate === 'function') {
+          try {
+            session.sendContextUpdate({ systemInstruction: buildCurrentInstruction() });
+          } catch (ctxErr) {
+            console.warn('sendContextUpdate failed:', ctxErr?.message);
+          }
+        }
       }
     } catch (err) {
       console.error('WebSocket message error:', err);
