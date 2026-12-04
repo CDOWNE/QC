@@ -1576,14 +1576,14 @@ app.post('/api/qc/chat', async (req, res) => {
     let finalReply = '';
     const config = {
       systemInstruction,
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
       tools: [{ functionDeclarations: QC_TOOL_DECLARATIONS }],
     };
 
     for (let step = 0; step < 4; step++) {
       const response = await callWithRetry(() =>
         ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: 'gemini-3.1-flash-lite',
           contents,
           config,
         })
@@ -1636,7 +1636,7 @@ app.post('/api/qc/chat', async (req, res) => {
       reply: finalReply,
       audioBase64: ttsAudioBase64,
       actions: clientActions,
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.1-flash-lite',
     });
   } catch (err) {
     const formatted = formatGeminiError(err);
@@ -1700,10 +1700,10 @@ app.post('/api/qc/inbox/ingest', async (req, res) => {
       } else {
         const resp = await callWithRetry(() =>
           ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
+            model: 'gemini-3.1-flash-lite',
             contents: `Summarize this college reading/rubric ("${title}") in 1-2 sharp, informative sentences so a voice assistant knows what it contains:\n\n${extractedText.slice(0, 12000)}`,
             config: {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
             },
           })
         );
@@ -1789,7 +1789,7 @@ app.post('/api/qc/memory/summarize', async (req, res) => {
 
     const resp = await callWithRetry(() =>
       ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-3.1-flash-lite',
         contents: [
           `Distill this short voice conversation between Colin and his academic assistant QC (${todayIso}) into compact cross-device memory.`,
           'Use course nicknames (Business Math, Accounting, Humanities, Management, Multidisciplinary) — never raw course codes.',
@@ -1800,7 +1800,7 @@ app.post('/api/qc/memory/summarize', async (req, res) => {
           .filter(Boolean)
           .join('\n'),
         config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -1970,7 +1970,7 @@ wss.on('connection', (clientWs) => {
               inputAudioTranscription: {},
               outputAudioTranscription: {},
               thinkingConfig: {
-                thinkingLevel: ThinkingLevel.LOW,
+                thinkingLevel: ThinkingLevel.MINIMAL,
               },
               speechConfig: {
                 voiceConfig: { prebuiltVoiceConfig: { voiceName: liveVoiceName } },
