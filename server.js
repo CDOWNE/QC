@@ -1278,47 +1278,176 @@ function normalizeTtsWavBase64(base64Audio, mimeType = '') {
   return base64Audio;
 }
 
+const TTS_AUDIO_CACHE = new Map();
+const TTS_CACHE_MAX = 40;
+const TTS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+function getCachedTtsAudio(key) {
+  const entry = TTS_AUDIO_CACHE.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > TTS_CACHE_TTL_MS) {
+    TTS_AUDIO_CACHE.delete(key);
+    return null;
+  }
+  // Refresh LRU position
+  TTS_AUDIO_CACHE.delete(key);
+  TTS_AUDIO_CACHE.set(key, entry);
+  return entry.data;
+}
+
+function setCachedTtsAudio(key, data) {
+  if (!data) return;
+  if (TTS_AUDIO_CACHE.has(key)) TTS_AUDIO_CACHE.delete(key);
+  TTS_AUDIO_CACHE.set(key, { data, ts: Date.now() });
+  while (TTS_AUDIO_CACHE.size > TTS_CACHE_MAX) {
+    const oldest = TTS_AUDIO_CACHE.keys().next().value;
+    TTS_AUDIO_CACHE.delete(oldest);
+  }
+}
+
+async function synthesizeViaLiveApiFallback(text, voiceCfg) {
+  if (!liveAi) throw new Error('Live API client unavailable.');
+  const pcmChunks = [];
+  let session = null;
+  let settled = false;
+
+  return await new Promise(async (resolve, reject) => {
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { session?.close(); } catch {}
+      if (pcmChunks.length > 0) {
+        resolve(buildPcm16WavBuffer(Buffer.concat(pcmChunks), 24000, 1).toString('base64'));
+      } else {
+        reject(new Error('Live TTS fallback timed out.'));
+      }
+    }, 18000);
+
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      try { session?.close(); } catch {}
+      if (err) {
+        reject(err);
+      } else if (pcmChunks.length > 0) {
+        resolve(buildPcm16WavBuffer(Buffer.concat(pcmChunks), 24000, 1).toString('base64'));
+      } else {
+        reject(new Error('Live TTS fallback returned empty audio.'));
+      }
+    };
+
+    try {
+      session = await liveAi.live.connect({
+        model: 'gemini-4-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceCfg.voiceName || 'Kore' } },
+          },
+          systemInstruction: `You are a natural voice narrator. Persona style: ${voiceCfg.style}. Read ONLY the exact text provided by the user verbatim, with natural human phrasing, warm cadence, and smooth pacing. Do not add greetings, intros, commentary, or extra words.`,
+        },
+        callbacks: {
+          onmessage: (liveMsg) => {
+            for (const part of liveMsg.serverContent?.modelTurn?.parts ?? []) {
+              if (part.inlineData?.data) {
+                pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+              }
+            }
+            if (liveMsg.serverContent?.turnComplete) {
+              finish(null);
+            }
+          },
+          onerror: (err) => finish(err instanceof Error ? err : new Error(extractErrorMessage(err))),
+          onclose: () => {
+            if (!settled) {
+              finish(pcmChunks.length > 0 ? null : new Error('Live TTS session closed early.'));
+            }
+          },
+        },
+      });
+
+      session.sendClientContent({
+        turns: [
+          {
+            role: 'user',
+            parts: [{ text: `Read this aloud verbatim:\n\n${text}` }],
+          },
+        ],
+        turnComplete: true,
+      });
+    } catch (err) {
+      finish(err);
+    }
+  });
+}
+
 async function generateTtsAudio(ttsClient, text, voiceCfg) {
   const clippedText = text.slice(0, 1800);
-  const models = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+  const cacheKey = `${voiceCfg.voiceName}|${voiceCfg.style}|${clippedText}`;
+  const cached = getCachedTtsAudio(cacheKey);
+  if (cached) return cached;
+
+  // Prefer flagship gemini-3.8-flash-tts for rich persona quality, then flash-lite-tts (no retry spam on 429)
+  const models = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
   let lastErr;
   for (const model of models) {
     try {
-      const response = await callWithRetry(() =>
-        ttsClient.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: clippedText,
-                  speechMetadata: {
-                    style: voiceCfg.style,
-                  },
+      const response = await ttsClient.models.generateContent({
+        model,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: clippedText,
+                speechMetadata: {
+                  style: voiceCfg.style,
                 },
-              ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: voiceCfg.voiceName,
-                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: voiceCfg.voiceName,
               },
             },
           },
-        })
-      );
+        },
+      });
       const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (inlineData?.data) return normalizeTtsWavBase64(inlineData.data, inlineData.mimeType);
+      if (inlineData?.data) {
+        const normalized = normalizeTtsWavBase64(inlineData.data, inlineData.mimeType);
+        setCachedTtsAudio(cacheKey, normalized);
+        return normalized;
+      }
     } catch (err) {
       lastErr = err;
-      if (!isTransientError(err)) throw err;
+      if (!isTransientError(err)) {
+        // Still try next fallback if model is rate-limited/unavailable
+        const code = err?.status || err?.code;
+        if (code !== 404 && code !== 429 && code !== 503) throw err;
+      }
     }
   }
+
+  // 3rd neural tier: use gemini-4-live's separate native audio quota so TTS 429 never degrades to robotic browser voice
+  if (liveAi) {
+    try {
+      const liveWav = await synthesizeViaLiveApiFallback(clippedText, voiceCfg);
+      if (liveWav) {
+        setCachedTtsAudio(cacheKey, liveWav);
+        return liveWav;
+      }
+    } catch (liveErr) {
+      console.warn('Live API TTS fallback failed:', liveErr?.message);
+    }
+  }
+
   throw lastErr;
 }
 

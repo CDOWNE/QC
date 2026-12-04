@@ -3522,7 +3522,14 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       return false;
     }
 
+    window.__qcTtsClientCache = window.__qcTtsClientCache || new Map();
+
     async function speakViaServerTts(text, reqId, { onStartSpeaking, onDone, onAudioBlocked }) {
+      const cacheKey = `${qcLivePersonaId}|${text}`;
+      const cached = window.__qcTtsClientCache.get(cacheKey);
+      if (cached) {
+        return playAudioBase64Wav(cached, reqId, { onStartSpeaking, onDone, onAudioBlocked });
+      }
       const res = await fetch('/api/qc/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3532,6 +3539,11 @@ HUMA1012 Presentations: 86" class="qc-input w-full p-3 rounded-xl text-xs font-m
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok || !data?.audioBase64) {
         throw new Error(data?.error || 'TTS failed');
+      }
+      window.__qcTtsClientCache.set(cacheKey, data.audioBase64);
+      if (window.__qcTtsClientCache.size > 20) {
+        const oldest = window.__qcTtsClientCache.keys().next().value;
+        window.__qcTtsClientCache.delete(oldest);
       }
       return playAudioBase64Wav(data.audioBase64, reqId, { onStartSpeaking, onDone, onAudioBlocked });
     }
