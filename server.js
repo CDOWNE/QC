@@ -1222,6 +1222,62 @@ app.post('/api/qc/transcribe', async (req, res) => {
   }
 });
 
+function buildPcm16WavBuffer(pcmBytes, sampleRate = 24000, channels = 1) {
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * channels * 2;
+  const blockAlign = channels * 2;
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcmBytes.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcmBytes.length, 40);
+  return Buffer.concat([header, pcmBytes]);
+}
+
+function normalizeTtsWavBase64(base64Audio, mimeType = '') {
+  if (!base64Audio) return base64Audio;
+  const raw = Buffer.from(base64Audio, 'base64');
+  if (raw.length < 44) return base64Audio;
+  const isRiff = raw.slice(0, 4).toString('ascii') === 'RIFF' && raw.slice(8, 12).toString('ascii') === 'WAVE';
+  if (!isRiff) {
+    const rateMatch = String(mimeType || '').match(/rate=(\d+)/i);
+    const rate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
+    return buildPcm16WavBuffer(raw, rate, 1).toString('base64');
+  }
+  let sampleRate = 24000;
+  let channels = 1;
+  let audioFormat = 1;
+  let offset = 12;
+  let dataSlice = null;
+  while (offset + 8 <= raw.length) {
+    const chunkId = raw.slice(offset, offset + 4).toString('ascii');
+    const chunkSize = raw.readUInt32LE(offset + 4);
+    const chunkStart = offset + 8;
+    const chunkEnd = Math.min(raw.length, chunkStart + chunkSize);
+    if (chunkId === 'fmt ' && chunkEnd - chunkStart >= 16) {
+      audioFormat = raw.readUInt16LE(chunkStart);
+      channels = raw.readUInt16LE(chunkStart + 2) || 1;
+      sampleRate = raw.readUInt32LE(chunkStart + 4) || 24000;
+    } else if (chunkId === 'data') {
+      dataSlice = raw.slice(chunkStart, chunkEnd);
+      break;
+    }
+    offset = chunkStart + chunkSize + (chunkSize % 2);
+  }
+  if (audioFormat === 1 && dataSlice && dataSlice.length > 0) {
+    return buildPcm16WavBuffer(dataSlice, sampleRate, channels).toString('base64');
+  }
+  return base64Audio;
+}
+
 async function generateTtsAudio(ttsClient, text, voiceCfg) {
   const clippedText = text.slice(0, 1800);
   const models = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
@@ -1256,8 +1312,8 @@ async function generateTtsAudio(ttsClient, text, voiceCfg) {
           },
         })
       );
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (base64Audio) return base64Audio;
+      const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (inlineData?.data) return normalizeTtsWavBase64(inlineData.data, inlineData.mimeType);
     } catch (err) {
       lastErr = err;
       if (!isTransientError(err)) throw err;
@@ -1863,7 +1919,10 @@ wss.on('connection', (clientWs) => {
                 if (closed) return;
                 safeSend({ type: 'error', error: extractErrorMessage(err) });
               },
-              onclose: () => {
+              onclose: (ev) => {
+                if (!closed && ev?.reason) {
+                  safeSend({ type: 'error', error: `Live session closed: ${ev.reason}` });
+                }
                 cleanup();
               },
             },
@@ -1881,6 +1940,13 @@ wss.on('connection', (clientWs) => {
         session.sendRealtimeInput({
           audio: { data: msg.data, mimeType: 'audio/pcm;rate=16000' },
         });
+        return;
+      }
+
+      if (msg.type === 'audio_end' && session) {
+        try {
+          session.sendRealtimeInput({ audioStreamEnd: true });
+        } catch {}
         return;
       }
 
